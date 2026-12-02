@@ -155,7 +155,7 @@ export function setupShot(n, game) {
     // Drift: the player slides through the pine-forest S-curves, boost lit.
     // Camera sits a little inside the curve so the frame stays full of road.
     const sc = track.pointAt(sCurveS);
-    baseSetup(game, { lap: 2, raceTime: 74.6, dusk: 2, camX: sc.x - 280, camY: sc.y + 30, zoom: 0.66 });
+    baseSetup(game, { lap: 2, raceTime: 74.6, dusk: 2, camX: sc.x - 350, camY: sc.y + 30, zoom: 0.66 });
     placeOnTrack(game, rivals[0], sCurveS + 170, -20, 235);
     placeOnTrack(game, player, sCurveS + 20, 14, 252);
     player.body.drifting = true;
@@ -164,7 +164,7 @@ export function setupShot(n, game) {
     placeOnTrack(game, rivals[1], sCurveS - 190, -26, 228);
     placeOnTrack(game, rivals[2], sCurveS - 420, 22, 215);
     placeOnTrack(game, rivals[3], sCurveS - 640, -18, 205);
-    placeOnTrack(game, rivals[4], sCurveS - 880, 26, 198);
+    placeOnTrack(game, rivals[4], sCurveS - 700, 26, 198);
     player.position = 2;
     rivals[0].position = 1;
     rivals[1].position = 3;
