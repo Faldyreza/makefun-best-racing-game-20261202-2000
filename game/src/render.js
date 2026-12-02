@@ -161,11 +161,11 @@ export function buildStaticLayer(track) {
   // Braking zones: orange paint before the sharp corners.
   for (const zone of track.brakingZones) {
     const span = ((zone.s1 - zone.s0) % track.length + track.length) % track.length;
-    for (let d = 0; d < span; d += 40) {
+    for (let d = 0; d < span; d += 55) {
       const p = track.pointAt(zone.s0 + d);
       const nx = -Math.sin(p.angle);
       const ny = Math.cos(p.angle);
-      ctx.strokeStyle = 'rgba(255,140,26,0.8)';
+      ctx.strokeStyle = 'rgba(255,140,26,0.65)';
       ctx.lineWidth = 5;
       ctx.beginPath();
       ctx.moveTo(p.x - nx * (track.halfWidth - 4), p.y - ny * (track.halfWidth - 4));

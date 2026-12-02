@@ -144,10 +144,10 @@ export function buildTrack() {
     } else if (!sharp && inZone) {
       inZone = false;
       const entry = samples[i].dist;
-      brakingZones.push({ s0: wrapLength(zoneStart - 170, length), s1: entry });
+      brakingZones.push({ s0: wrapLength(zoneStart - 130, length), s1: entry });
     }
   }
-  if (inZone) brakingZones.push({ s0: wrapLength(zoneStart - 170, length), s1: samples[samples.length - 1].dist });
+  if (inZone) brakingZones.push({ s0: wrapLength(zoneStart - 130, length), s1: samples[samples.length - 1].dist });
 
   const checkpoints = [];
   for (let i = 0; i < LAP_CHECKPOINTS; i++) checkpoints.push((i / LAP_CHECKPOINTS) * length);
