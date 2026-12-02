@@ -129,7 +129,7 @@ function updateRaceStep(dt) {
 
   const drive = input.readDrive();
   for (const car of world.cars) {
-    const ctrl = car.isPlayer ? drive : aiControl(car, track, world.cars, dt);
+    const ctrl = car.isPlayer && !autoplay ? drive : aiControl(car, track, world.cars, dt);
     const events = stepCar(car.body, ctrl, car.stats, track, dt);
     if (car.isPlayer) {
       if (events.wall) {
@@ -233,6 +233,7 @@ function loop(now) {
 // Boot.
 buildCars();
 const params = new URLSearchParams(window.location.search);
+const autoplay = params.get('autoplay') === '1';
 const shot = Number(params.get('shot'));
 if (shot >= 1 && shot <= 4 && setupShot(shot, { world, race, track, cars: world.cars, hud })) {
   state = 'race';

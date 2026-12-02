@@ -58,7 +58,9 @@ export function stepCar(car, ctrl, stats, track, dt) {
     if (forward < -95) forward = -95;
 
     // Steering: sharper when slow, heavier when fast; drift exaggerates it.
-    const speedFactor = clamp(speed / 150, 0, 1) * (1 - clamp(speed / 560, 0, 0.5));
+    // A floor keeps the car steerable at crawling speed, so a driver
+    // pinned against a wall can always turn away and recover.
+    const speedFactor = clamp(0.28 + speed / 220, 0, 1) * (1 - clamp(speed / 560, 0, 0.5));
     const wantDrift = ctrl.drift && speed > 150 && Math.abs(ctrl.steer) > 0.15;
     if (wantDrift && !car.drifting) {
       car.drifting = true;
@@ -127,11 +129,13 @@ export function stepCar(car, ctrl, stats, track, dt) {
     car.y = p.y + ny * sign * edge;
     const outward = car.vx * nx * sign + car.vy * ny * sign;
     if (outward > 0) {
-      car.vx -= nx * sign * outward * 1.6;
-      car.vy -= ny * sign * outward * 1.6;
+      // Kill only the velocity into the wall; speed along the wall
+      // survives, so the car slides instead of stopping dead.
+      car.vx -= nx * sign * outward;
+      car.vy -= ny * sign * outward;
+      car.vx *= 0.92;
+      car.vy *= 0.92;
     }
-    car.vx *= 0.62;
-    car.vy *= 0.62;
     if (car.drifting) car.driftClean = false;
     if (car.wallCooldown <= 0) {
       car.wallCooldown = 0.35;
