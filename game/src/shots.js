@@ -135,8 +135,8 @@ export function setupShot(n, game) {
   }
 
   if (n === 2) {
-    // Start grid: six cars on the line, GO! just flashed, dusk still light.
-    baseSetup(game, { lap: 1, raceTime: 0.6, dusk: 0, camX: track.pointAt(120).x, camY: track.pointAt(120).y, zoom: 0.72 });
+    // Start grid: six cars staged on the straight, checkered line ahead.
+    baseSetup(game, { lap: 1, raceTime: 0.6, dusk: 0, camX: track.pointAt(-40).x, camY: track.pointAt(-40).y, zoom: 0.68 });
     cars.forEach((car, i) => {
       const slot = track.grid[i];
       const s = track.nearestS(slot.x, slot.y, 0).s;
@@ -146,14 +146,16 @@ export function setupShot(n, game) {
       car.bestLap = null;
     });
     player.position = 3;
-    game.hud.countdown('GO!');
+    game.hud.message('GO! — GAS!', 60000);
     finishSetup(game);
     return true;
   }
 
   if (n === 3) {
     // Drift: the player slides through the pine-forest S-curves, boost lit.
-    baseSetup(game, { lap: 2, raceTime: 74.6, dusk: 2, camX: track.pointAt(sCurveS).x, camY: track.pointAt(sCurveS).y, zoom: 0.66 });
+    // Camera sits a little inside the curve so the frame stays full of road.
+    const sc = track.pointAt(sCurveS);
+    baseSetup(game, { lap: 2, raceTime: 74.6, dusk: 2, camX: sc.x - 280, camY: sc.y + 30, zoom: 0.66 });
     placeOnTrack(game, rivals[0], sCurveS + 170, -20, 235);
     placeOnTrack(game, player, sCurveS + 20, 14, 252);
     player.body.drifting = true;

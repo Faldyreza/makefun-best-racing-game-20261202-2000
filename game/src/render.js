@@ -71,19 +71,21 @@ export function buildStaticLayer(track) {
     ctx.fill();
   }
 
-  // Beach: a sand band down the left coast.
+  // Beach: a sand band down the left coast, rounded at both ends.
   ctx.fillStyle = '#c9ab72';
   ctx.beginPath();
-  ctx.moveTo(150, 400);
-  for (let y = 400; y <= 1520; y += 40) ctx.lineTo(230 + Math.sin(y * 0.008) * 46, y);
-  ctx.lineTo(150, 1520);
+  ctx.moveTo(150, 420);
+  ctx.quadraticCurveTo(150, 300, 260, 330);
+  for (let y = 330; y <= 1500; y += 40) ctx.lineTo(230 + Math.sin(y * 0.008) * 46, y);
+  ctx.quadraticCurveTo(230, 1580, 150, 1560);
   ctx.closePath();
   ctx.fill();
   ctx.fillStyle = 'rgba(240,220,170,0.5)';
   ctx.beginPath();
-  ctx.moveTo(230, 400);
-  for (let y = 400; y <= 1520; y += 40) ctx.lineTo(258 + Math.sin(y * 0.008) * 46, y);
-  ctx.lineTo(230, 1520);
+  ctx.moveTo(230, 360);
+  ctx.quadraticCurveTo(240, 330, 280, 350);
+  for (let y = 350; y <= 1500; y += 40) ctx.lineTo(258 + Math.sin(y * 0.008) * 46, y);
+  ctx.quadraticCurveTo(258, 1560, 230, 1540);
   ctx.closePath();
   ctx.fill();
 
@@ -159,12 +161,12 @@ export function buildStaticLayer(track) {
   // Braking zones: orange paint before the sharp corners.
   for (const zone of track.brakingZones) {
     const span = ((zone.s1 - zone.s0) % track.length + track.length) % track.length;
-    for (let d = 0; d < span; d += 24) {
+    for (let d = 0; d < span; d += 40) {
       const p = track.pointAt(zone.s0 + d);
       const nx = -Math.sin(p.angle);
       const ny = Math.cos(p.angle);
-      ctx.strokeStyle = 'rgba(255,140,26,0.9)';
-      ctx.lineWidth = 6;
+      ctx.strokeStyle = 'rgba(255,140,26,0.8)';
+      ctx.lineWidth = 5;
       ctx.beginPath();
       ctx.moveTo(p.x - nx * (track.halfWidth - 4), p.y - ny * (track.halfWidth - 4));
       ctx.lineTo(p.x + nx * (track.halfWidth - 4), p.y + ny * (track.halfWidth - 4));

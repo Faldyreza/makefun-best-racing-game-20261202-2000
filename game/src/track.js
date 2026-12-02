@@ -13,13 +13,15 @@
 export const ROAD_HALF = 58;
 export const LAP_CHECKPOINTS = 8;
 
-// Control points in travel order. s = 0 is the start/finish line on the
-// bottom straight, heading east.
+// Control points in travel order. s = 0 is the start/finish line in the
+// middle of the bottom straight, heading east — so the grid sits on the
+// straight, not in the corner before it.
 const CONTROL = [
-  [420, 1420], [900, 1420], [1400, 1420], [1850, 1420], // bottom straight (coast)
+  [1400, 1420], [1850, 1420], // bottom straight (coast), s = 0 mid-straight
   [2120, 1240], [1980, 1020], [2180, 800], [2020, 580], // right S-curves (pine forest)
   [1860, 380], [1620, 220], [1380, 380], [1140, 220], [900, 380], // top zigzag (Tangga Naga)
   [560, 520], [380, 820], [400, 1120], // left coast, back down
+  [420, 1420], [900, 1420], // bottom straight, back to the line
 ];
 
 const SAMPLES_PER_SEGMENT = 24;
@@ -131,7 +133,7 @@ export function buildTrack() {
   // Braking zones: orange paint on the road before every sharp corner, so
   // a driver (and the AI) can see where to brake.
   const brakingZones = [];
-  const SHARP = 0.0045;
+  const SHARP = 0.007;
   let inZone = false;
   let zoneStart = 0;
   for (let i = 0; i < samples.length; i++) {
@@ -142,10 +144,10 @@ export function buildTrack() {
     } else if (!sharp && inZone) {
       inZone = false;
       const entry = samples[i].dist;
-      brakingZones.push({ s0: wrapLength(zoneStart - 300, length), s1: entry });
+      brakingZones.push({ s0: wrapLength(zoneStart - 170, length), s1: entry });
     }
   }
-  if (inZone) brakingZones.push({ s0: wrapLength(zoneStart - 300, length), s1: samples[samples.length - 1].dist });
+  if (inZone) brakingZones.push({ s0: wrapLength(zoneStart - 170, length), s1: samples[samples.length - 1].dist });
 
   const checkpoints = [];
   for (let i = 0; i < LAP_CHECKPOINTS; i++) checkpoints.push((i / LAP_CHECKPOINTS) * length);

@@ -15,7 +15,7 @@ export function createHud() {
     pos: $('hud-pos'),
     gap: $('hud-gap'),
     lap: $('hud-lap'),
-    speed: $('hud-speed'),
+    speedNum: $('hud-speed-num'),
     boostFill: $('boost-fill'),
     boostLabel: $('boost-label'),
     best: $('hud-best'),
@@ -46,7 +46,7 @@ export function createHud() {
         ? (player.position === 1 ? 'LEADER' : '')
         : `GAP +${gap.toFixed(1)}s`;
       el.lap.textContent = `LAP ${Math.min(player.lap, race.lapCount)}/${race.lapCount}`;
-      el.speed.textContent = `${speedKmh(b)}`;
+      el.speedNum.textContent = `${speedKmh(b)}`;
       el.best.textContent = `BEST ${formatTime(player.bestLap)}`;
       const boostPct = Math.round(Math.min(1, Math.max(0, b.boostTime / 1.1)) * 100);
       el.boostFill.style.width = `${boostPct}%`;
