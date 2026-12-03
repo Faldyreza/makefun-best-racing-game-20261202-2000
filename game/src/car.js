@@ -31,6 +31,8 @@ export function makeCar(driver, x, y, angle, s) {
     lapStart: 0,
     checkpointsHit: 0,
     checkpointMask: 0,
+    started: false, // set on the first line crossing (the race start)
+    dist: 0, // continuous distance from the grid, for ranking
     position: 1,
     progress: 0,
     finishTime: null,

@@ -32,7 +32,9 @@ function place(game, car, lap, sFrac, speed) {
   car.checkpointsHit = hit;
   car.prevS = s;
   car.finishTime = null;
-  car.progress = (lap - 1) * game.track.length + s;
+  car.started = true;
+  car.dist = (lap - 1) * game.track.length + s;
+  car.progress = car.dist;
 }
 
 function orderCars(game) {

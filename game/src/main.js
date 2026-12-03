@@ -108,8 +108,11 @@ function gridCars() {
     car.lapTimes = [];
     car.checkpointsHit = 0;
     car.prevS = s.s;
+    car.started = false;
+    // Distance from the rearmost grid slot, so the front row starts ahead.
+    car.dist = s.s - track.gridSlot(2, 0).s;
+    car.progress = car.dist;
     car.finishTime = null;
-    car.progress = s.s;
   }
   game.ordered = rankCars(game.cars, game.player);
 }

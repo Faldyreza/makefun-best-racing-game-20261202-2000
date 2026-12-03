@@ -13,7 +13,10 @@ export function makeRace(track) {
 }
 
 // Advance one car across the start line and its sector gates.
-// `now` is the race clock in seconds.
+// `now` is the race clock in seconds. `dist` is the car's continuous
+// distance from the grid: it only ever grows, so a car that just crossed
+// the line always ranks ahead of one still approaching it — the naive
+// (lap-1)*L+s formula gets that backwards at the line.
 export function updateCarProgress(car, track, now) {
   const L = track.length;
   // Sector gates: the car must cross them in order for the lap to count.
@@ -26,15 +29,20 @@ export function updateCarProgress(car, track, now) {
     car.checkpointsHit++;
     car.checkpointMask |= 1 << (car.checkpointsHit - 1) % 8;
   }
-  // Lap line: s wrapped from near L back to near 0.
+  // Continuous distance from the grid.
   if (car.prevS !== undefined) {
     let d = car.body.s - car.prevS;
     if (d > L / 2) d -= L;
     if (d < -L / 2) d += L;
-    car.wrappedS = (car.wrappedS || 0) + d;
+    car.dist += d;
     if (car.body.s < 120 && car.prevS > L - 120 && d > 0) {
-      // Crossed the line backwards/forwards: only counts with all 8 gates.
-      if (car.checkpointsHit >= 8) {
+      // Crossed the line. The first crossing starts the race (gate 0 was
+      // just hit, so the gate sequence continues from gate 1); later ones
+      // only count with all 8 gates, or the car is rolled back a lap.
+      if (!car.started) {
+        car.started = true;
+        car.lapStart = now;
+      } else if (car.checkpointsHit >= 8) {
         const lapTime = now - car.lapStart;
         car.lapTimes.push(lapTime);
         car.lap++;
@@ -45,14 +53,15 @@ export function updateCarProgress(car, track, now) {
           car.finishTime = now;
         }
       } else {
-        // Cut the track: no lap, gates reset, the car keeps its old lap.
+        // Cut the track: no lap, gates reset, a lap of progress rolled back.
         car.checkpointsHit = 0;
         car.checkpointMask = 0;
+        car.dist -= L;
       }
     }
   }
   car.prevS = car.body.s;
-  car.progress = (car.lap - 1) * L + car.body.s;
+  car.progress = car.dist;
 }
 
 // Rank every car by progress; returns the ordered array. Also sets each
