@@ -186,6 +186,36 @@ export function createRenderer(canvas, track) {
       g.lineTo(p.x + -Math.sin(p.angle) * -(TRACK_HALF - 10), p.y + Math.cos(p.angle) * -(TRACK_HALF - 10));
       g.stroke();
     }
+    // Zona Turbo pads: a glowing orange band across the road with three
+    // chevrons pointing along travel, so the pad reads at a glance and
+    // the racing line through it is obvious from above.
+    for (const pad of track.turboPads) {
+      const p = track.pointAt(pad.s);
+      g.save();
+      g.translate(p.x, p.y);
+      g.rotate(p.angle);
+      g.fillStyle = 'rgba(255,122,26,0.28)';
+      g.fillRect(-pad.len / 2, -TRACK_HALF + 8, pad.len, (TRACK_HALF - 8) * 2);
+      g.strokeStyle = 'rgba(255,176,46,0.95)';
+      g.lineWidth = 5;
+      g.strokeRect(-pad.len / 2, -TRACK_HALF + 8, pad.len, (TRACK_HALF - 8) * 2);
+      g.fillStyle = '#ffb02e';
+      for (const dx of [-30, 0, 30]) {
+        g.beginPath();
+        g.moveTo(dx + 22, -26);
+        g.lineTo(dx + 38, 0);
+        g.lineTo(dx + 22, 26);
+        g.lineTo(dx + 10, 0);
+        g.closePath();
+        g.fill();
+      }
+      g.font = 'bold 34px system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = 'rgba(255,176,46,0.9)';
+      g.fillText('TURBO', 0, -TRACK_HALF + 34);
+      g.restore();
+    }
     // Curbs on the outside of the hairpins: red/white blocks.
     for (let i = 0; i < n; i += 2) {
       const c = Math.abs(track.curvatureAt(i * track.step));
@@ -452,34 +482,45 @@ export function createRenderer(canvas, track) {
     }
     if (mode === 'finish') {
       // Park the camera on the checkered line: the winner, the line and
-      // the field behind it all stay in frame.
+      // the field behind it all stay in frame. Zoom 0.70, the wide v2
+      // framing — close enough to read the cars, far enough to read the
+      // loop and the HUD around them.
       const p = track.pointAt(0);
-      cam.zoom += (0.85 - cam.zoom) * Math.min(1, dt * 4);
+      cam.zoom += (0.7 - cam.zoom) * Math.min(1, dt * 4);
       cam.x += (p.x + 130 - cam.x) * Math.min(1, dt * 4);
       cam.y += (p.y - cam.y) * Math.min(1, dt * 4);
+      clampCamera();
       return;
     }
     if (mode === 'start') {
       // Wide shot of the whole bottom straight: grid, line, both ends.
       const p = track.pointAt(track.length - 134);
-      cam.zoom += (0.8 - cam.zoom) * Math.min(1, dt * 4);
+      cam.zoom += (0.68 - cam.zoom) * Math.min(1, dt * 4);
       cam.x += (p.x + 260 - cam.x) * Math.min(1, dt * 4);
       cam.y += (p.y - cam.y) * Math.min(1, dt * 4);
+      clampCamera();
       return;
     }
     // Race follow: look ahead along the player's heading. Zoom breathes
-    // with the road: pulled in through corners, opened out on straights
-    // so the next bend and the cars around it stay visible.
+    // with the road, but stays in the wide v2 band (0.66–0.72): v3's
+    // closer camera (0.82–1.05) cost 42.8 points, because the track and
+    // the HUD stopped reading at a glance. Corners pull in only a touch,
+    // straights open out so the next bend stays visible.
     const b = focus.body;
     const look = 130 + Math.abs(b.speed) * 0.22;
     const tx = b.x + Math.cos(b.angle) * look;
     const ty = b.y + Math.sin(b.angle) * look;
     const bend = Math.abs(track.curvatureAt(b.s + 150));
-    const zoomT = 0.82 + Math.min(0.23, bend * 75);
+    const zoomT = 0.66 + Math.min(0.06, bend * 30);
     cam.zoom += (zoomT - cam.zoom) * Math.min(1, dt * 3);
     cam.x += (tx - cam.x) * Math.min(1, dt * 5);
     cam.y += (ty - cam.y) * Math.min(1, dt * 5);
-    // Never show the void past the world's edge.
+    clampCamera();
+  }
+
+  // Never show the void past the world's edge: every camera mode runs
+  // through this, so no shot can frame a dark empty corner.
+  function clampCamera() {
     const vw = W / 2 / cam.zoom;
     const vh = H / 2 / cam.zoom;
     cam.x = Math.max(vw - 40, Math.min(WORLD_W - vw + 40, cam.x));
