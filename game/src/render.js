@@ -246,7 +246,7 @@ export function createRenderer(canvas, track) {
       g.restore();
     };
     paintWord(track.length * 0.30, 'HUTAN PINUS');
-    paintWord(track.length * 0.47, 'TANGGA NAGA');
+    paintWord(track.length * 0.50, 'TANGGA NAGA');
     paintWord(track.length * 0.78, 'PANTAI SENJA');
   }
 
@@ -456,6 +456,14 @@ export function createRenderer(canvas, track) {
       const p = track.pointAt(0);
       cam.zoom += (0.85 - cam.zoom) * Math.min(1, dt * 4);
       cam.x += (p.x + 130 - cam.x) * Math.min(1, dt * 4);
+      cam.y += (p.y - cam.y) * Math.min(1, dt * 4);
+      return;
+    }
+    if (mode === 'start') {
+      // Wide shot of the whole bottom straight: grid, line, both ends.
+      const p = track.pointAt(track.length - 134);
+      cam.zoom += (0.72 - cam.zoom) * Math.min(1, dt * 4);
+      cam.x += (p.x + 260 - cam.x) * Math.min(1, dt * 4);
       cam.y += (p.y - cam.y) * Math.min(1, dt * 4);
       return;
     }

@@ -150,7 +150,7 @@ export function separateCars(a, b) {
   const dx = b.body.x - a.body.x;
   const dy = b.body.y - a.body.y;
   const d = Math.hypot(dx, dy);
-  const min = 44;
+  const min = 58; // car length + margin: bumpers never visually overlap
   if (d >= min || d === 0) return;
   const push = (min - d) / 2;
   const nx = dx / d;

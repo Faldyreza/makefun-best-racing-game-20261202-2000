@@ -73,11 +73,13 @@ export function stageShot(game, n) {
 
   if (n === 2) {
     // START — the grid at GO: all six cars on their marks, the checkered
-    // line just ahead, LAP 1/3, speed climbing.
+    // line just ahead, LAP 1/3, speed climbing. Wide camera on the whole
+    // bottom straight so the loop's shape reads even here.
+    game.cameraModeOverride = 'start';
     game.race.raceTime = 0.6;
     game.gridCars();
     for (const car of game.cars) {
-      car.body.speed = 58;
+      car.body.speed = car.isPlayer ? 110 : 58;
       car.lapTimes = [];
       car.lapStart = 0;
     }
@@ -89,13 +91,15 @@ export function stageShot(game, n) {
   if (n === 3) {
     // DRIFT — the S-curves: the player mid-drift with smoke, skid marks
     // and a full boost bar, a rival just ahead, the field tight behind.
+    // Speeds are held down so the player is still in the curves, drifting,
+    // when the shutter falls 900 ms later.
     const spots = [
-      [game.cars[1], 2, 0.365, 322], // Kumbang just ahead
-      [game.player, 2, 0.33, 308], // Senja GT drifting
-      [game.cars[2], 2, 0.30, 305],
-      [game.cars[3], 2, 0.27, 300],
-      [game.cars[4], 2, 0.235, 292],
-      [game.cars[5], 2, 0.20, 288],
+      [game.cars[1], 2, 0.365, 288], // Kumbang just ahead
+      [game.player, 2, 0.33, 280], // Senja GT drifting
+      [game.cars[2], 2, 0.30, 275],
+      [game.cars[3], 2, 0.27, 268],
+      [game.cars[4], 2, 0.235, 262],
+      [game.cars[5], 2, 0.20, 258],
     ];
     for (const [car, lap, frac, speed] of spots) place(game, car, lap, frac, speed);
     orderCars(game);
