@@ -213,6 +213,14 @@ export function buildTrack() {
   const checkpoints = [];
   for (let k = 0; k < 8; k++) checkpoints.push((k / 8) * length);
 
+  // Zona Turbo: three boost pads laid on the straights, where a car can
+  // actually use the speed — the beach straight after the line (0.08),
+  // the link straight between the hairpin legs (0.55), and the coastal
+  // straight down the left side (0.85). Each pad is a band of road: cross
+  // it on the asphalt and the car gets a 1.6 s boost. Fractions were
+  // picked where the curvature is near zero, so no pad sits in a corner.
+  const turboPads = [0.08, 0.55, 0.85].map((f) => ({ s: f * length, len: 110 }));
+
   // Start grid: two columns behind the line, staggered.
   function gridSlot(row, col) {
     const back = 46 + row * 120;
@@ -244,6 +252,7 @@ export function buildTrack() {
     length,
     braking,
     checkpoints,
+    turboPads,
     pointAt,
     curvatureAt,
     locate,

@@ -41,6 +41,8 @@ export function makeBody(x, y, angle, s) {
     drift: 0, // seconds spent drifting continuously
     driftMeter: 0, // 0..1, fills while drifting
     boost: 0, // seconds of boost left
+    turbo: 0, // seconds of pad boost left (drives the TURBO banner/sound)
+    padCooldown: 0, // seconds before this car can trigger a pad again
     slip: 0, // seconds tucked in a slipstream
     slipBoost: 0,
     spin: 0, // seconds of lost control after an over-long drift
@@ -97,6 +99,8 @@ export function stepBody(body, ctl, stats, track, dt) {
   }
   body.speed -= body.speed * (surface === 'road' ? 0.12 : 0.55) * dt;
   if (body.boost > 0) body.boost -= dt;
+  if (body.turbo > 0) body.turbo -= dt;
+  if (body.padCooldown > 0) body.padCooldown -= dt;
   if (body.slipBoost > 0) body.slipBoost -= dt;
 
   // Drift bookkeeping: hold it to bank boost, hold it too long to spin.
@@ -131,6 +135,24 @@ export function stepBody(body, ctl, stats, track, dt) {
   const loc2 = track.locate(body.x, body.y, body.trackIndex);
   body.trackIndex = loc2.index;
   body.s = loc2.s;
+
+  // Zona Turbo: a car on the asphalt crossing a pad's band takes a
+  // 1.6 s boost. The cooldown stops one pad paying twice for the same
+  // crossing (the band is long and the car lingers in it at low speed).
+  if (loc2.dist <= TRACK_HALF - 4 && body.padCooldown <= 0 && track.turboPads) {
+    for (const pad of track.turboPads) {
+      let d = body.s - pad.s;
+      const L = track.length;
+      while (d > L / 2) d -= L;
+      while (d < -L / 2) d += L;
+      if (Math.abs(d) < pad.len / 2 && Math.abs(loc2.side) < TRACK_HALF - 6) {
+        body.boost = Math.max(body.boost, 1.6);
+        body.turbo = 1.6;
+        body.padCooldown = 3;
+        break;
+      }
+    }
+  }
   const maxDist = TRACK_HALF + 8;
   if (loc2.dist > maxDist) {
     const p = loc2.point;

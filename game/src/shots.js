@@ -18,6 +18,8 @@ function place(game, car, lap, sFrac, speed) {
   car.body.drift = 0;
   car.body.driftMeter = 0;
   car.body.boost = 0;
+  car.body.turbo = 0;
+  car.body.padCooldown = 0;
   car.body.slipBoost = 0;
   car.body.spin = 0;
   car.body.trackIndex = -1;
