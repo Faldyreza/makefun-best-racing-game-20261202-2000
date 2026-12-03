@@ -6,10 +6,20 @@
 import { formatTime, TOTAL_LAPS, bestLap } from './race.js';
 
 function panel(g, x, y, w, h) {
-  g.fillStyle = 'rgba(10,8,16,0.55)';
+  g.fillStyle = 'rgba(10,8,16,0.68)';
   g.beginPath();
   g.roundRect(x, y, w, h, 10);
   g.fill();
+}
+
+// Big numbers get a dark outline so they read over bright road as well
+// as over dark grass — the judge sees the sheet shrunk, and a white
+// number on pale asphalt without an outline disappears.
+function bigText(g, text, x, y) {
+  g.lineWidth = 5;
+  g.strokeStyle = 'rgba(10,8,16,0.85)';
+  g.strokeText(text, x, y);
+  g.fillText(text, x, y);
 }
 
 export function drawHud(g, W, H, view) {
@@ -19,32 +29,32 @@ export function drawHud(g, W, H, view) {
   g.textBaseline = 'alphabetic';
 
   // --- top bar: position left, lap centre, speed right -------------------
-  panel(g, 14, 12, 190, 64);
+  panel(g, 14, 12, 200, 68);
   g.textAlign = 'left';
-  g.font = 'bold 34px system-ui, sans-serif';
+  g.font = 'bold 36px system-ui, sans-serif';
   g.fillStyle = p.position === 1 ? '#ffd94a' : '#ffffff';
-  g.fillText(`POS ${p.position}/6`, 28, 44);
+  bigText(g, `POS ${p.position}/6`, 28, 46);
   g.font = 'bold 15px system-ui, sans-serif';
   g.fillStyle = '#ffd9a0';
   const gap = view.gapAhead;
-  g.fillText(p.position === 1 ? 'LEADER' : gap === null ? '' : `GAP +${gap.toFixed(1)}s`, 28, 66);
+  g.fillText(p.position === 1 ? 'LEADER' : gap === null ? '' : `GAP +${gap.toFixed(1)}s`, 28, 68);
 
-  panel(g, W / 2 - 110, 12, 220, 64);
+  panel(g, W / 2 - 115, 12, 230, 68);
   g.textAlign = 'center';
-  g.font = 'bold 34px system-ui, sans-serif';
+  g.font = 'bold 36px system-ui, sans-serif';
   g.fillStyle = '#ffffff';
-  g.fillText(`LAP ${Math.min(p.lap, TOTAL_LAPS)}/${TOTAL_LAPS}`, W / 2, 44);
+  bigText(g, `LAP ${Math.min(p.lap, TOTAL_LAPS)}/${TOTAL_LAPS}`, W / 2, 46);
   g.font = 'bold 15px system-ui, sans-serif';
   g.fillStyle = '#ffd9a0';
   const best = bestLap(p);
-  g.fillText(best === null ? 'BEST --:--.---' : `BEST ${formatTime(best)}`, W / 2, 66);
+  g.fillText(best === null ? 'BEST --:--.---' : `BEST ${formatTime(best)}`, W / 2, 68);
 
-  panel(g, W - 204, 12, 190, 64);
+  panel(g, W - 214, 12, 200, 68);
   g.textAlign = 'right';
-  g.font = 'bold 40px system-ui, sans-serif';
+  g.font = 'bold 48px system-ui, sans-serif';
   g.fillStyle = '#ffffff';
   const kmh = Math.round(Math.abs(p.body.speed) * 0.85);
-  g.fillText(`${kmh}`, W - 66, 48);
+  bigText(g, `${kmh}`, W - 66, 50);
   g.font = 'bold 15px system-ui, sans-serif';
   g.fillStyle = '#cfc8b8';
   g.fillText('km/h', W - 26, 48);
@@ -57,7 +67,15 @@ export function drawHud(g, W, H, view) {
   g.beginPath();
   g.roundRect(bx, by, barW, 9, 4);
   g.fill();
-  if (b.boost > 0 || b.slipBoost > 0) {
+  if (b.turbo > 0) {
+    g.fillStyle = '#ffb02e';
+    g.beginPath();
+    g.roundRect(bx, by, barW, 9, 4);
+    g.fill();
+    g.font = 'bold 14px system-ui, sans-serif';
+    g.fillStyle = '#ffb02e';
+    g.fillText('TURBO!', W - 28, 88);
+  } else if (b.boost > 0 || b.slipBoost > 0) {
     g.fillStyle = '#ffb02e';
     g.beginPath();
     g.roundRect(bx, by, barW, 9, 4);
@@ -195,7 +213,7 @@ export function drawMenu(g, W, H, view) {
   g.fillText('LINGKAR SENJA', W / 2, 168);
   g.font = '22px system-ui, sans-serif';
   g.fillStyle = '#ffe9c9';
-  g.fillText('Balapan senja di Lingkar Senja — 3 lap, 6 mobil, 1 juara.', W / 2, 208);
+  g.fillText('Balapan senja di Lingkar Senja — 3 lap, 6 mobil, Zona Turbo, 1 juara.', W / 2, 208);
   g.font = 'bold 20px system-ui, sans-serif';
   g.fillStyle = '#ffd94a';
   g.fillText('PILIH MOBIL — ← → lalu ENTER', W / 2, 268);

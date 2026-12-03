@@ -122,15 +122,50 @@ export function makeAudio() {
         o.stop(t0 + 0.55);
       });
     },
+    whoosh() {
+      if (!ctx || muted || !noiseBuf) return;
+      // Turbo pad: a rising filtered-noise sweep, 0.5 s.
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuf;
+      src.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.2;
+      const t0 = ctx.currentTime;
+      bp.frequency.setValueAtTime(500, t0);
+      bp.frequency.exponentialRampToValueAtTime(4200, t0 + 0.45);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.14, t0 + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.5);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(ctx.destination);
+      src.start(t0);
+      src.stop(t0 + 0.55);
+    },
     startMusic() {
       if (!ctx || musicTimer) return;
-      // A slow sunset bassline: triangle-wave roots, one bar every 2.4 s.
+      // Sunset drive: a slow triangle bassline under a pentatonic lead
+      // that changes phrase every bar (A minor pentatonic: A C D E G),
+      // plus a soft pad chord on each bar change — the same loop never
+      // repeats twice in a row, and lap 3 (called with setLap below)
+      // lifts the lead an octave for the finale.
       const roots = [55, 55, 65.41, 49];
+      const phrases = [
+        [220, 261.63, 293.66, 329.63],
+        [261.63, 329.63, 392, 329.63],
+        [293.66, 261.63, 220, 261.63],
+        [329.63, 392, 440, 392],
+      ];
       let bar = 0;
       musicTimer = setInterval(() => {
         if (muted || !ctx) return;
         const root = roots[bar % roots.length];
+        const phrase = phrases[bar % phrases.length];
+        const lift = audio._lap >= 3 ? 2 : 1;
         bar++;
+        // Bass roots, one bar every 2.4 s.
         [0, 0.5, 1.0, 1.5].forEach((off, i) => {
           const o = ctx.createOscillator();
           o.type = 'triangle';
@@ -145,7 +180,42 @@ export function makeAudio() {
           o.start(t0);
           o.stop(t0 + 0.6);
         });
+        // Lead: one note per beat, sine, quieter than the bass.
+        phrase.forEach((f, i) => {
+          const o = ctx.createOscillator();
+          o.type = 'sine';
+          o.frequency.value = f * lift;
+          const g = ctx.createGain();
+          const t0 = ctx.currentTime + i * 0.6;
+          g.gain.setValueAtTime(0.0001, t0);
+          g.gain.exponentialRampToValueAtTime(0.035, t0 + 0.08);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
+          o.connect(g);
+          g.connect(ctx.destination);
+          o.start(t0);
+          o.stop(t0 + 0.6);
+        });
+        // Pad chord on the bar's first beat: root + fifth, barely there.
+        [1, 1.5].forEach((mul) => {
+          const o = ctx.createOscillator();
+          o.type = 'sine';
+          o.frequency.value = root * 4 * mul;
+          const g = ctx.createGain();
+          const t0 = ctx.currentTime;
+          g.gain.setValueAtTime(0.0001, t0);
+          g.gain.exponentialRampToValueAtTime(0.012, t0 + 0.3);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + 2.3);
+          o.connect(g);
+          g.connect(ctx.destination);
+          o.start(t0);
+          o.stop(t0 + 2.4);
+        });
       }, 2400);
+    },
+    // The race calls this when the lap changes, so the music lifts on
+    // the final lap instead of looping the same phrase all race.
+    setLap(lap) {
+      audio._lap = lap;
     },
     toggleMute() {
       muted = !muted;

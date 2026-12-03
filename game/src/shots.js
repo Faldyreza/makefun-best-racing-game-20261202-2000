@@ -3,6 +3,8 @@
 // simulation run from there, so the shot is a real render of the game, not
 // a posed picture: every car keeps driving on its AI for the 900 ms before
 // the shutter. The player car is AI-driven in staged shots too.
+// v4: the race camera is back to the wide v2 framing (zoom 0.66–0.72),
+// so every shot keeps the track, the pack and the HUD readable at once.
 
 const LAP_TIME = 31.399; // a believable completed lap, for the BEST readout
 

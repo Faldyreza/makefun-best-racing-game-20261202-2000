@@ -189,6 +189,12 @@ function stepRace(dt) {
   for (const car of cars) updateCarProgress(car, track, r.raceTime);
   game.ordered = rankCars(cars, game.player);
 
+  // The music lifts on the final lap instead of looping one phrase.
+  if (game.player.lap !== game._musicLap) {
+    game._musicLap = game.player.lap;
+    audio.setLap(game.player.lap);
+  }
+
   // Particles + sound from what the player car is doing.
   const pb = game.player.body;
   const rearX = pb.x - Math.cos(pb.angle) * 24;
@@ -210,7 +216,14 @@ function stepRace(dt) {
   }
   audio.engine(pb.speed, pctl.throttle);
   audio.drift(pb.drift > 0.1);
-  if (pb.boost > 0 && !game._boostWas) setBanner('DRIFT BERSIH — BOOST!', 1.6);
+  // A pad boost announces itself as TURBO, not as a drift exit: the two
+  // pay from different decisions, and the banner should say which.
+  if (pb.turbo > 0 && !game._turboWas) {
+    setBanner('ZONA TURBO — BOOST!', 1.6);
+    audio.whoosh();
+  }
+  game._turboWas = pb.turbo > 0;
+  if (pb.boost > 0 && pb.turbo <= 0 && !game._boostWas) setBanner('DRIFT BERSIH — BOOST!', 1.6);
   game._boostWas = pb.boost > 0;
 
   // Sector banners as the player enters each part of the loop.
