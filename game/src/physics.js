@@ -8,6 +8,20 @@ import { TRACK_HALF } from './track.js';
 
 const TAU = Math.PI * 2;
 
+// Steering authority curve: the fastest the car can rotate falls as speed
+// rises, so full lock at top speed turns the car gently (it follows the
+// road instead of whipping inside the bend) while a slowed car still has
+// the authority for the hairpins.
+export const STEER_A = 3.36;
+export const STEER_B = 194;
+
+/** Fastest speed that can hold a corner of curvature c (1/px), from the
+ * steering curve: v*c = STEER_A / (1 + v/STEER_B). */
+export function maxCornerSpeed(c) {
+  if (c <= 0.0001) return 9999;
+  return (-c + Math.sqrt(c * c + (4 * STEER_A * c) / STEER_B)) / ((2 * c) / STEER_B);
+}
+
 export function wrapAngle(a) {
   while (a > Math.PI) a -= TAU;
   while (a < -Math.PI) a += TAU;
@@ -65,7 +79,7 @@ export function stepBody(body, ctl, stats, track, dt) {
   // rack: it ramps toward full lock instead of snapping there, so a
   // bang-bang driver (or a human tapping keys) cannot whip the heading
   // past its target and spin the car.
-  const steerRate = (drifting ? 1.55 : 1) * (4.2 / (1 + Math.abs(body.speed) / 280));
+  const steerRate = (drifting ? 1.55 : 1) * (STEER_A / (1 + Math.abs(body.speed) / STEER_B));
   body.steerSmooth = (body.steerSmooth ?? 0) + (ctl.steer - (body.steerSmooth ?? 0)) * Math.min(1, dt * 7);
   const steer = body.steerSmooth;
   body.angle += steer * steerRate * dt * (body.spin > 0 ? 0.25 : 1);

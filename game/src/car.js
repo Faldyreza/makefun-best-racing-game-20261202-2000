@@ -4,7 +4,7 @@
 // holds its own racing line, tries a pass on the straights, and sometimes
 // gets a corner wrong — so the field stays close for a whole race.
 
-import { makeBody, stepBody, wrapAngle } from './physics.js';
+import { makeBody, stepBody, wrapAngle, maxCornerSpeed } from './physics.js';
 
 // top: top speed (world units/s, ~ x0.85 = km/h). accel: pull at low speed.
 // brake: braking strength. grip: cornering confidence (higher = later braking).
@@ -78,10 +78,12 @@ export function aiControl(car, track, cars, dt) {
   let want = Math.atan2(ty - b.y, tx - b.x) - b.angle;
   want = wrapAngle(want);
 
-  // Corner speed from the sharpest bend in the next 300 units.
+  // Corner speed from the sharpest bend in the next 300 units — capped by
+  // what the steering can actually hold, so the AI brakes early instead of
+  // running wide into the wall.
   let worst = 0;
   for (const d of [70, 140, 220, 300]) worst = Math.max(worst, Math.abs(track.curvatureAt(b.s + d)));
-  const cornerSpeed = worst > 0.0001 ? Math.sqrt(560 / worst) : 9999;
+  const cornerSpeed = maxCornerSpeed(worst);
   let target = Math.min(car.stats.top * car.rubber, cornerSpeed * car.stats.grip);
   // Mistakes: sometimes the AI brakes late and runs wide.
   car.mistakeIn -= dt;
