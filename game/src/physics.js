@@ -47,7 +47,7 @@ export function stepBody(body, ctl, stats, track, dt) {
   body.onSand = sand;
 
   const surface = sand ? 'sand' : off ? 'grass' : 'road';
-  const gripBase = surface === 'road' ? 7.5 : surface === 'grass' ? 2.6 : 1.7;
+  const gripBase = surface === 'road' ? 9.5 : surface === 'grass' ? 2.6 : 1.7;
   const topMul = surface === 'road' ? 1 : surface === 'grass' ? 0.58 : 0.45;
 
   if (body.spin > 0) {
@@ -60,8 +60,9 @@ export function stepBody(body, ctl, stats, track, dt) {
   const grip = drifting ? gripBase * 0.22 : gripBase;
 
   // Steering: strong at low speed (so a slow car can always turn away from
-  // a wall), easing off as speed rises.
-  const steerAuthority = 2.5 / (1 + Math.abs(body.speed) / 240);
+  // a wall), easing off as speed rises — but never so weak that the car
+  // cannot hold the tightest hairpin flat out.
+  const steerAuthority = 3.4 / (1 + Math.abs(body.speed) / 300);
   const steerRate = (drifting ? 1.55 : 1) * steerAuthority;
   body.angle += ctl.steer * steerRate * dt * (body.spin > 0 ? 0.25 : 1);
   body.steerVis += (ctl.steer - body.steerVis) * Math.min(1, dt * 10);
@@ -122,8 +123,9 @@ export function stepBody(body, ctl, stats, track, dt) {
     // Remove the outward part of the velocity by recomputing from the slide.
     const outward = vx * nx + vy * ny;
     if (outward > 0) {
-      body.speed *= 0.985;
-      body.lat *= 0.7;
+      // A gentle scrub, not a stop: a wall costs time, it does not end a run.
+      body.speed *= 0.995;
+      body.lat *= 0.85;
     }
     body.wallHit = true;
   } else {
