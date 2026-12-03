@@ -47,6 +47,7 @@ export function stageShot(game, n) {
   const r = game.renderer;
   game.autoDrive = true;
   game.cameraModeOverride = null;
+  game.forceDrift = false;
   game.state = 'race';
   game.race.raceTime = 62.8;
   game.banner = null;
@@ -111,12 +112,15 @@ export function stageShot(game, n) {
     }
     r.spawnSmoke(p.x - 30, p.y + 12, true);
     r.spawnSmoke(p.x - 44, p.y - 10, true);
+    game.forceDrift = true;
     game.setBanner('DRIFT BERSIH — BOOST!', 3);
     return;
   }
 
   // FINISH — lap 3, the player about to take the checkered line in first,
-  // the field strung out behind, headlights on in the dusk.
+  // the field strung out behind, headlights on in the dusk. The camera
+  // parks on the line itself, so the line stays in frame.
+  game.cameraModeOverride = 'finish';
   const spots = [
     [game.player, 3, 0.9975, 437], // Senja GT, about to cross
     [game.cars[1], 2, 0.955, 415],

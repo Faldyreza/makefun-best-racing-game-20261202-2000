@@ -132,10 +132,13 @@ export function buildTrack() {
     return wrapAngle(a2 - a1) / 48;
   }
 
-  // Braking paint: true where a sharp corner waits within the next 320 units.
+  // Braking paint: only on the approach to a sharp corner — where the road
+  // ahead bends hard but the road under the car is still straight. Never
+  // inside the corner itself, or the paint drowns the hairpin.
   const braking = new Uint8Array(count);
   for (let i = 0; i < count; i++) {
     const s = i * step;
+    if (Math.abs(curvatureAt(s)) > 0.0012) continue;
     let worst = 0;
     for (let d = 80; d <= 320; d += 40) worst = Math.max(worst, Math.abs(curvatureAt(s + d)));
     braking[i] = worst > 0.0021 ? 1 : 0;
@@ -181,8 +184,8 @@ export function buildTrack() {
 
   // Start grid: two columns behind the line, staggered.
   function gridSlot(row, col) {
-    const back = 46 + row * 62;
-    const lat = col === 0 ? -34 : 34;
+    const back = 46 + row * 88;
+    const lat = col === 0 ? -40 : 40;
     const p = pointAt(-back);
     return {
       x: p.x + -Math.sin(p.angle) * lat,

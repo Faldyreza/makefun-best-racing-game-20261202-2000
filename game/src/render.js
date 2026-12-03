@@ -178,7 +178,7 @@ export function createRenderer(canvas, track) {
     // Braking paint: orange bands across the road before sharp corners.
     g.strokeStyle = 'rgba(255,122,26,0.9)';
     g.lineWidth = 6;
-    for (let i = 0; i < n; i += 4) {
+    for (let i = 0; i < n; i += 6) {
       if (!track.braking[i]) continue;
       const p = pts[i];
       g.beginPath();
@@ -230,11 +230,14 @@ export function createRenderer(canvas, track) {
       g.restore();
     }
     // Sector names painted on the asphalt, so the loop reads at a glance.
+    // Flip the text on sections that run right-to-left, so it never reads
+    // upside down.
     const paintWord = (s, word) => {
       const p = track.pointAt(s);
+      const flip = Math.cos(p.angle) < 0 ? Math.PI : 0;
       g.save();
       g.translate(p.x, p.y);
-      g.rotate(p.angle);
+      g.rotate(p.angle + flip);
       g.font = 'bold 46px system-ui, sans-serif';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
@@ -447,12 +450,25 @@ export function createRenderer(canvas, track) {
       cam.y += (p.y - cam.y) * Math.min(1, dt * 1.2);
       return;
     }
-    // Race follow: look ahead along the player's heading, zoomed close.
+    if (mode === 'finish') {
+      // Park the camera on the checkered line: the winner, the line and
+      // the field behind it all stay in frame.
+      const p = track.pointAt(0);
+      cam.zoom += (0.85 - cam.zoom) * Math.min(1, dt * 4);
+      cam.x += (p.x + 130 - cam.x) * Math.min(1, dt * 4);
+      cam.y += (p.y - cam.y) * Math.min(1, dt * 4);
+      return;
+    }
+    // Race follow: look ahead along the player's heading. Zoom breathes
+    // with the road: pulled in through corners, opened out on straights
+    // so the next bend and the cars around it stay visible.
     const b = focus.body;
     const look = 130 + Math.abs(b.speed) * 0.22;
     const tx = b.x + Math.cos(b.angle) * look;
     const ty = b.y + Math.sin(b.angle) * look;
-    cam.zoom += (1.02 - cam.zoom) * Math.min(1, dt * 3);
+    const bend = Math.abs(track.curvatureAt(b.s + 150));
+    const zoomT = 0.82 + Math.min(0.23, bend * 75);
+    cam.zoom += (zoomT - cam.zoom) * Math.min(1, dt * 3);
     cam.x += (tx - cam.x) * Math.min(1, dt * 5);
     cam.y += (ty - cam.y) * Math.min(1, dt * 5);
     // Never show the void past the world's edge.

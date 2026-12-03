@@ -137,7 +137,13 @@ function stepRace(dt) {
   const cars = game.cars;
 
   // Controls: the player drives, or the AI does in autoplay / staged shots.
-  const pctl = game.autoDrive ? aiControl(game.player, track, cars, dt) : input.drive();
+  // A staged drift shot holds the handbrake down through the S-curves so
+  // the smoke and skid marks are still there when the shutter falls.
+  let pctl = game.autoDrive ? aiControl(game.player, track, cars, dt) : input.drive();
+  if (game.forceDrift) {
+    pctl = { ...pctl, drift: true, throttle: 1, brake: 0 };
+    game.player.body.boost = Math.max(game.player.body.boost, 0.9);
+  }
   driveCar(game.player, pctl, track, dt);
   for (const car of cars) {
     if (car.isPlayer) continue;
@@ -306,6 +312,7 @@ function hudView() {
     raceTime: game.race.raceTime,
     countdown: Math.max(0, game.countdownT),
     banner: game.banner,
+    cameraMode: game.cameraModeOverride || (game.state === 'menu' ? 'menu' : 'race'),
     track,
     gapAhead: game.player ? gapToAhead(game.player, game.ordered) : null,
     muted: game.muted,

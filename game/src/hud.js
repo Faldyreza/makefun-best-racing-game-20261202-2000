@@ -80,7 +80,9 @@ export function drawHud(g, W, H, view) {
   }
 
   // --- sector banner -------------------------------------------------------
-  if (view.banner) {
+  // The overview cover shows the whole track: a banner across it would hide
+  // cars, so the cover runs without one.
+  if (view.banner && view.cameraMode !== 'overview') {
     g.textAlign = 'center';
     g.font = 'bold 30px system-ui, sans-serif';
     g.lineWidth = 6;
@@ -112,17 +114,21 @@ export function drawHud(g, W, H, view) {
 
   // --- minimap ---------------------------------------------------------------
   const mmW = 208;
-  const mmH = 148;
+  const mmH = 132;
   const mx = W - mmW - 14;
   const my = H - mmH - 14;
-  panel(g, mx - 8, my - 8, mmW + 16, mmH + 26);
+  panel(g, mx - 8, my - 8, mmW + 16, mmH + 30);
+  g.textAlign = 'left';
+  g.font = 'bold 12px system-ui, sans-serif';
+  g.fillStyle = '#cfc8b8';
+  g.fillText('LINGKAR SENJA', mx, my + 6);
   const tr = view.track;
   const bd = tr.bounds;
   const zx = mmW / (bd.maxX - bd.minX);
-  const zy = mmH / (bd.maxY - bd.minY);
+  const zy = (mmH - 18) / (bd.maxY - bd.minY);
   const z = Math.min(zx, zy);
   const ox = mx + (mmW - (bd.maxX - bd.minX) * z) / 2 - bd.minX * z;
-  const oy = my + (mmH - (bd.maxY - bd.minY) * z) / 2 - bd.minY * z;
+  const oy = my + 16 + ((mmH - 18) - (bd.maxY - bd.minY) * z) / 2 - bd.minY * z;
   g.strokeStyle = 'rgba(255,255,255,0.75)';
   g.lineWidth = 3;
   g.beginPath();
@@ -153,11 +159,6 @@ export function drawHud(g, W, H, view) {
       g.stroke();
     }
   }
-  g.textAlign = 'left';
-  g.font = 'bold 12px system-ui, sans-serif';
-  g.fillStyle = '#cfc8b8';
-  g.fillText('LINGKAR SENJA', mx, my + mmH + 12);
-
   // --- pause / mute hints -----------------------------------------------------
   g.textAlign = 'left';
   g.font = '13px system-ui, sans-serif';
