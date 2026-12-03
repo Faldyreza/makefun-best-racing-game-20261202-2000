@@ -177,38 +177,36 @@ export function buildTrack() {
     braking[i] = worst > 0.0021 ? 1 : 0;
   }
 
-  // Nearest-centreline lookup. Cars move continuously, so search a window
-  // around the last known index and fall back to a full scan.
+  // Nearest-centreline lookup. A plain nearest-point search can snap to a
+  // parallel leg of the loop (the S-curves run ~250 units apart), so the
+  // score penalises arc distance from the last known index: the car stays
+  // on the leg it was on, and only the leg it was on.
   function locate(x, y, hint) {
     let best = -1;
-    let bestD2 = Infinity;
-    const scan = (from, to) => {
-      for (let k = from; k < to; k++) {
-        const i = ((k % count) + count) % count;
-        const dx = pts[i].x - x;
-        const dy = pts[i].y - y;
-        const d2 = dx * dx + dy * dy;
-        if (d2 < bestD2) {
-          bestD2 = d2;
-          best = i;
-        }
+    let bestScore = Infinity;
+    for (let i = 0; i < count; i++) {
+      const dx = pts[i].x - x;
+      const dy = pts[i].y - y;
+      const d2 = dx * dx + dy * dy;
+      let score = d2;
+      if (hint !== undefined && hint >= 0) {
+        let di = Math.abs(i - hint);
+        di = Math.min(di, count - di);
+        const arc = di * step;
+        score = d2 + arc * arc * 0.25;
       }
-    };
-    if (hint === undefined || hint < 0) {
-      scan(0, count);
-    } else {
-      scan(hint - 90, hint + 90);
-      if (bestD2 > 90 * 90) {
-        bestD2 = Infinity;
-        scan(0, count);
+      if (score < bestScore) {
+        bestScore = score;
+        best = i;
       }
     }
     const p = pts[best];
     const nx = x - p.x;
     const ny = y - p.y;
+    const dist = Math.sqrt(nx * nx + ny * ny);
     // Signed lateral offset: +ve is to the left of travel.
     const side = -Math.sin(p.angle) * nx + Math.cos(p.angle) * ny;
-    return { s: best * step, index: best, dist: Math.sqrt(bestD2), side, point: p };
+    return { s: best * step, index: best, dist, side, point: p };
   }
 
   // Eight sector gates, evenly spaced; a lap only counts when all were hit.
