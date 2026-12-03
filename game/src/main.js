@@ -1,246 +1,340 @@
-// LINGKAR SENJA — the game loop and state machine.
-//
-// Menu (attract camera over the whole loop) → countdown 3-2-1-GO →
-// three laps against five rivals → podium. One requestAnimationFrame
-// loop drives it all; physics steps at a clamped delta so a slow frame
-// never teleports a car. ?shot=1..4 freezes a staged frame instead, for
-// the screenshots the entry hands in.
+// LINGKAR SENJA — game loop and state machine: menu (pick a car) ->
+// countdown (3-2-1-GO) -> race (3 laps, 6 cars) -> finish (podium).
+// Owns the world, the clock, the camera mode, the banners, and the
+// window.__lingkar handle the play-test tools read.
 
 import { buildTrack } from './track.js';
-import { stepCar } from './physics.js';
-import { PLAYER_DEFS, RIVAL_DEFS, makeCar, aiControl } from './car.js';
-import { createRace, updateRace } from './race.js';
-import { createInput } from './input.js';
-import { SoundEngine } from './audio.js';
-import { buildStaticLayer, renderWorld, VIEW_W, VIEW_H } from './render.js';
-import { createHud } from './hud.js';
-import { setupShot } from './shots.js';
+import { DRIVERS, makeCar, aiControl, driveCar } from './car.js';
+import { slipstreamGain, separateCars } from './physics.js';
+import { makeRace, updateCarProgress, rankCars, gapToAhead, TOTAL_LAPS, formatTime } from './race.js';
+import { createRenderer } from './render.js';
+import { drawHud, drawMenu, drawFinish } from './hud.js';
+import { makeInput } from './input.js';
+import { makeAudio } from './audio.js';
+import { stageShot } from './shots.js';
 
 const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
-canvas.width = VIEW_W;
-canvas.height = VIEW_H;
-
 const track = buildTrack();
-const input = createInput();
-const sound = new SoundEngine();
-const hud = createHud();
-const staticLayer = buildStaticLayer(track);
+const renderer = createRenderer(canvas, track);
+const input = makeInput();
+const audio = makeAudio();
+input.attach();
 
-const world = {
+const params = new URLSearchParams(location.search);
+const shotNum = Number(params.get('shot') || 0);
+const autoplay = params.get('autoplay') === '1';
+
+// The three cars the menu offers: same track, different temperaments.
+const MENU_CARS = [
+  { name: 'Senja GT', color: '#e8442e', blurb: 'Seimbang — pilihan aman' },
+  { name: 'Kumbang', color: '#f2c200', blurb: 'Akselerasi galak, top speed rendah' },
+  { name: 'Rajawali', color: '#2e7de8', blurb: 'Top speed tinggi, handling berat' },
+];
+
+const game = {
   track,
+  renderer,
+  race: makeRace(track),
+  state: 'menu',
   cars: [],
   player: null,
-  particles: [],
-  camera: { x: 1280, y: 780, zoom: 0.42 },
-  dusk: 0,
-  shake: 0,
-  staticLayer,
-  frozen: false,
-  shot: false,
+  ordered: [],
+  menuSel: 0,
+  menuCars: MENU_CARS,
+  best: null,
+  autoDrive: autoplay,
+  cameraModeOverride: null,
+  banner: null,
+  bannerUntil: 0,
+  countdownT: 0,
+  countdownBeep: 4,
+  finishDelay: 0,
+  muted: false,
+  time: 0,
 };
-let race = null;
-let state = 'menu'; // menu | countdown | race | finish
-let paused = false;
-let selectedId = 'senja';
-let countdownT = 0;
-let lastCount = 4;
-let attractT = 0;
 
-window.addEventListener('error', (e) => hud.error(`Error: ${e.message}`));
+try {
+  const saved = localStorage.getItem('lingkar-best');
+  if (saved) game.best = Number(saved);
+} catch {
+  game.best = null;
+}
 
-function buildCars() {
-  const def = PLAYER_DEFS.find((d) => d.id === selectedId) ?? PLAYER_DEFS[0];
-  const cars = [makeCar(def, 2, track, true)];
-  const slots = [0, 1, 3, 4, 5];
-  RIVAL_DEFS.forEach((rival, i) => cars.push(makeCar(rival, slots[i], track, false)));
-  world.cars = cars;
-  world.player = cars[0];
-  race = createRace(track, cars);
+function setBanner(text, seconds) {
+  game.banner = text;
+  game.bannerUntil = game.race.raceTime + seconds;
+}
+game.setBanner = setBanner;
+
+// Build the grid from the chosen menu car. The other five drivers fill
+// the remaining slots in their fixed order.
+function buildGrid() {
+  const chosen = MENU_CARS[game.menuSel];
+  const chosenDriver = DRIVERS.find((d) => d.name === chosen.name);
+  const rivals = DRIVERS.filter((d) => d.name !== chosen.name);
+  const grid = [chosenDriver, ...rivals];
+  game.cars = grid.map((d) => {
+    const slot = track.gridSlot(0, 0);
+    return makeCar(d, slot.x, slot.y, slot.angle, slot.s);
+  });
+  game.player = game.cars[0];
+  game.gridCars();
+  game.ordered = [...game.cars];
+  game.race = makeRace(track);
+}
+
+function gridCars() {
+  // Front row first: Kumbang, Rajawali | Senja GT, Lumba | Badak, Kunang.
+  // The player starts 3rd, so the opening lap is a fight, not a cruise.
+  const slots = [
+    [game.cars[1], 0, 0],
+    [game.cars[2], 0, 1],
+    [game.player, 1, 0],
+    [game.cars[3], 1, 1],
+    [game.cars[4], 2, 0],
+    [game.cars[5], 2, 1],
+  ];
+  for (const [car, row, col] of slots) {
+    const s = track.gridSlot(row, col);
+    car.body.x = s.x;
+    car.body.y = s.y;
+    car.body.angle = s.angle;
+    car.body.s = s.s;
+    car.body.speed = 0;
+    car.body.lat = 0;
+    car.body.trackIndex = -1;
+    car.lap = 1;
+    car.lapStart = 0;
+    car.lapTimes = [];
+    car.checkpointsHit = 0;
+    car.prevS = s.s;
+    car.finishTime = null;
+    car.progress = s.s;
+  }
+  game.ordered = rankCars(game.cars, game.player);
+}
+game.gridCars = gridCars;
+
+function startCountdown() {
+  buildGrid();
+  game.state = 'countdown';
+  game.countdownT = 2.4;
+  game.countdownBeep = 4;
+  game.banner = null;
+  audio.ensure();
 }
 
 function startRace() {
-  buildCars();
-  world.particles.length = 0;
-  world.dusk = 0;
-  world.shake = 0;
-  paused = false;
-  state = 'countdown';
-  countdownT = 0;
-  lastCount = 4;
-  sound.init();
-  hud.hideMenu();
-  hud.hideFinish();
-  hud.showPause(false);
-  hud.countdown('3');
-  sound.countBeep(false);
+  game.state = 'race';
+  game.race.raceTime = 0;
+  setBanner('GO! — GAS!', 2.2);
+  audio.beep(true);
 }
 
-function renderMenu() {
-  hud.showMenu(PLAYER_DEFS, selectedId, (id) => {
-    selectedId = id;
-    renderMenu();
-  });
-}
+function stepRace(dt) {
+  const r = game.race;
+  r.raceTime += dt;
+  const cars = game.cars;
 
-function backToMenu() {
-  buildCars();
-  state = 'menu';
-  hud.hideFinish();
-  renderMenu();
-}
-
-function spawnParticles(car, kind, n) {
-  const b = car.body;
-  const fx = Math.cos(b.angle);
-  const fy = Math.sin(b.angle);
-  for (let i = 0; i < n; i++) {
-    const back = 20 + Math.random() * 14;
-    const side = (Math.random() - 0.5) * 26;
-    world.particles.push({
-      x: b.x - fx * back - fy * side,
-      y: b.y - fy * back + fx * side,
-      vx: -fx * 30 + (Math.random() - 0.5) * 40,
-      vy: -fy * 30 + (Math.random() - 0.5) * 40,
-      life: 0.5 + Math.random() * 0.5,
-      maxLife: 1,
-      size: kind === 'spark' ? 3 + Math.random() * 3 : 8 + Math.random() * 8,
-      color: kind === 'spark' ? '#ffd23e' : kind === 'dust' ? '#c9ab72' : '#cfc8bd',
-    });
+  // Controls: the player drives, or the AI does in autoplay / staged shots.
+  const pctl = game.autoDrive ? aiControl(game.player, track, cars, dt) : input.drive();
+  driveCar(game.player, pctl, track, dt);
+  for (const car of cars) {
+    if (car.isPlayer) continue;
+    driveCar(car, aiControl(car, track, cars, dt), track, dt);
   }
-}
 
-function updateRaceStep(dt) {
-  const player = world.player;
-
-  if (input.consume('KeyP')) {
-    paused = !paused;
-    hud.showPause(paused);
-  }
-  if (input.consume('KeyR')) {
-    startRace();
-    return;
-  }
-  if (input.consume('KeyM')) {
-    sound.setMuted(!sound.muted);
-    hud.message(sound.muted ? 'SUARA MATI (M)' : 'SUARA HIDUP (M)');
-  }
-  if (paused) return;
-
-  const drive = input.readDrive();
-  for (const car of world.cars) {
-    const ctrl = car.isPlayer && !autoplay ? drive : aiControl(car, track, world.cars, dt);
-    const events = stepCar(car.body, ctrl, car.stats, track, dt);
-    if (car.isPlayer) {
-      if (events.wall) {
-        sound.thud();
-        world.shake = 1;
-        spawnParticles(car, 'spark', 8);
+  // Slipstream: a second tucked behind a rival pays a boost.
+  for (const car of cars) {
+    let best = null;
+    let bestD = Infinity;
+    for (const other of cars) {
+      if (other === car) continue;
+      const d = Math.hypot(other.body.x - car.body.x, other.body.y - car.body.y);
+      if (d < bestD) {
+        bestD = d;
+        best = other;
       }
-      if (events.driftBoost) hud.message('DRIFT BERSIH — BOOST!');
-      if (events.slipBoost) hud.message('SLIPSTREAM — BOOST!');
-      if (events.spin) hud.message('SPIN! Terlalu lama drift.');
-      if (car.body.drifting && car.body.speed > 150) spawnParticles(car, 'smoke', 2);
-      else if (car.body.offTrack && car.body.speed > 120) spawnParticles(car, 'dust', 1);
-    } else if (car.body.drifting) {
-      spawnParticles(car, 'smoke', 1);
+    }
+    if (best && slipstreamGain(car, best)) {
+      car.body.slip += dt;
+      if (car.body.slip > 1 && car.body.slipBoost <= 0) {
+        car.body.slipBoost = 1.4;
+        if (car.isPlayer) setBanner('SLIPSTREAM — BOOST!', 1.8);
+      }
+    } else {
+      car.body.slip = 0;
     }
   }
 
-  const events = updateRace(race, dt);
-  for (const ev of events) {
-    if (ev.type === 'lap' && ev.car.isPlayer) {
-      if (ev.lap === 1) hud.message('LAP 2 — senja mulai turun');
-      else if (ev.lap === 2) hud.message('LAP TERAKHIR — lampu menyala!');
-      if (ev.car.bestLap === ev.lapTime) hud.message(`BEST LAP ${ev.lapTime.toFixed(2)}s!`);
-      sound.countBeep(false);
-    }
-    if (ev.type === 'finish' && ev.car.isPlayer) {
-      sound.fanfare();
-      hud.message('FINISH!');
-    }
-    if (ev.type === 'raceover') {
-      state = 'finish';
-      world.dusk = 3;
-      hud.showFinish(race);
-    }
+  // Car-to-car contact.
+  for (let i = 0; i < cars.length; i++) {
+    for (let j = i + 1; j < cars.length; j++) separateCars(cars[i], cars[j]);
   }
 
-  // Particles age and drift.
-  for (let i = world.particles.length - 1; i >= 0; i--) {
-    const p = world.particles[i];
-    p.life -= dt;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    if (p.life <= 0) world.particles.splice(i, 1);
+  // Laps, positions, gaps.
+  for (const car of cars) updateCarProgress(car, track, r.raceTime);
+  game.ordered = rankCars(cars, game.player);
+
+  // Particles + sound from what the player car is doing.
+  const pb = game.player.body;
+  const rearX = pb.x - Math.cos(pb.angle) * 24;
+  const rearY = pb.y - Math.sin(pb.angle) * 24;
+  if (pb.drift > 0.1 && Math.abs(pb.speed) > 120) {
+    renderer.spawnSmoke(rearX, rearY, false);
+    renderer.addSkid(rearX, rearY, pb.angle);
   }
+  if (pb.offTrack && Math.abs(pb.speed) > 120) renderer.spawnDust(rearX, rearY);
+  if (pb.wallHit) {
+    renderer.spawnSparks(pb.x, pb.y);
+    audio.thud();
+  }
+  audio.engine(pb.speed, pctl.throttle);
+  audio.drift(pb.drift > 0.1);
+  if (pb.boost > 0 && !game._boostWas) setBanner('DRIFT BERSIH — BOOST!', 1.6);
+  game._boostWas = pb.boost > 0;
 
-  // Camera: follow the player with a look-ahead, ease the zoom with speed.
-  const b = player.body;
-  const tx = b.x + b.vx * 0.32;
-  const ty = b.y + b.vy * 0.32;
-  const tz = 0.68 - Math.min(0.08, Math.abs(b.speed) / 9000);
-  world.camera.x += (tx - world.camera.x) * Math.min(1, 4 * dt);
-  world.camera.y += (ty - world.camera.y) * Math.min(1, 4 * dt);
-  world.camera.zoom += (tz - world.camera.zoom) * Math.min(1, 2 * dt);
-  world.dusk = Math.min(2, Math.max(0, player.lap - 1));
-  world.shake = Math.max(0, world.shake - dt * 2.2);
+  // Sector banners as the player enters each part of the loop.
+  const s = pb.s;
+  const L = track.length;
+  const sector =
+    s > L * 0.42 && s < L * 0.58 ? 'TANGGA NAGA — HAIRPIN GANDA'
+    : s > L * 0.24 && s < L * 0.42 ? 'HUTAN PINUS — S-CURVE'
+    : s > L * 0.72 && s < L * 0.92 ? 'PANTAI SENJA'
+    : null;
+  if (sector && game._sector !== sector) {
+    setBanner(sector, 2.4);
+    game._sector = sector;
+  } else if (!sector) {
+    game._sector = null;
+  }
+  if (r.raceTime > game.bannerUntil) game.banner = null;
 
-  sound.update(Math.min(1, Math.abs(b.speed) / 420), drive.throttle, b.drifting, true);
-  hud.update(world, race);
+  // Finish: the player is done, then the race ends once the field is in
+  // (or 20 s later, so a straggler cannot hold the podium hostage).
+  if (game.player.finishTime !== null) {
+    const allIn = cars.every((c) => c.finishTime !== null);
+    if (allIn || r.raceTime - game.player.finishTime > 20) {
+      game.state = 'finish';
+      audio.fanfare();
+      const best = game.player.lapTimes.length ? Math.min(...game.player.lapTimes) : null;
+      if (best !== null && (game.best === null || best < game.best)) {
+        game.best = best;
+        try {
+          localStorage.setItem('lingkar-best', String(best));
+        } catch {
+          // private mode: the best time just lives for this session
+        }
+      }
+    }
+  }
 }
 
-function updateCountdown(dt) {
-  countdownT += dt;
-  const count = 3 - Math.floor(countdownT / 0.8);
-  if (count !== lastCount && count >= 0) {
-    lastCount = count;
-    hud.countdown(count === 0 ? 'GO!' : String(count));
-    sound.countBeep(count === 0);
-  }
-  sound.update(0.12, 0.6, false, true);
-  if (countdownT >= 3.2) {
-    state = 'race';
-    hud.countdown(null);
-  }
-}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dtMs = Math.min(100, now - (frame._last || now));
+  frame._last = now;
+  const dt = dtMs / 1000;
+  game.time += dt;
 
-function updateMenu(dt) {
-  attractT += dt;
-  world.camera.x = 1280 + Math.sin(attractT * 0.07) * 260;
-  world.camera.y = 780 + Math.cos(attractT * 0.05) * 190;
-  world.camera.zoom = 0.4;
-  world.dusk = 1;
-  if (input.consume('Enter')) startRace();
-}
-
-let last = performance.now();
-function loop(now) {
-  const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
-  last = now;
-  if (!world.frozen) {
-    if (state === 'menu') updateMenu(dt);
-    else if (state === 'countdown') updateCountdown(dt);
-    else if (state === 'race') updateRaceStep(dt);
-    else if (state === 'finish') {
-      if (input.consume('Enter') || input.consume('KeyR')) backToMenu();
+  // Menu keys.
+  if (game.state === 'menu') {
+    if (input.hit('ArrowLeft', 'a')) game.menuSel = (game.menuSel + 2) % 3;
+    if (input.hit('ArrowRight', 'd')) game.menuSel = (game.menuSel + 1) % 3;
+    if (input.hit('Enter')) {
+      audio.ensure();
+      startCountdown();
     }
+  } else if (game.state === 'countdown') {
+    game.countdownT -= dt;
+    const n = Math.ceil(game.countdownT / 0.8);
+    if (n < game.countdownBeep && n >= 1) {
+      game.countdownBeep = n;
+      audio.beep(false);
+    }
+    if (game.countdownT <= 0) startRace();
+  } else if (game.state === 'race') {
+    if (input.hit('p', 'P')) game.state = 'pause';
+    else if (input.hit('r', 'R')) startCountdown();
+    else if (input.hit('m', 'M')) game.muted = audio.toggleMute();
+    else stepRace(dt);
+  } else if (game.state === 'pause') {
+    if (input.hit('p', 'P')) game.state = 'race';
+    else if (input.hit('r', 'R')) startCountdown();
+    else if (input.hit('m', 'M')) game.muted = audio.toggleMute();
+  } else if (game.state === 'finish') {
+    if (input.hit('r', 'R') || input.hit('Enter')) startCountdown();
   }
-  renderWorld(ctx, world);
-  requestAnimationFrame(loop);
+  input.endFrame();
+
+  // Camera shake on boost or wall hits.
+  const pb = game.player ? game.player.body : null;
+  const shake = pb && (pb.boost > 0 || pb.wallHit) ? 5 : 0;
+
+  // Draw.
+  const camMode = game.cameraModeOverride || (game.state === 'menu' ? 'menu' : 'race');
+  renderer.updateParticles(dt);
+  renderer.draw({
+    cars: game.cars,
+    lap: game.player ? game.player.lap : 1,
+    cameraMode: camMode,
+    focus: game.player,
+    time: game.time,
+    dt,
+    shake,
+  });
+
+  const g = renderer.ctx;
+  const W = renderer.W;
+  const H = renderer.H;
+  if (game.state === 'menu') {
+    drawMenu(g, W, H, game);
+  } else if (game.state === 'finish') {
+    drawHud(g, W, H, hudView());
+    drawFinish(g, W, H, { ordered: game.ordered, player: game.player, raceTime: game.race.raceTime });
+  } else {
+    drawHud(g, W, H, hudView());
+  }
 }
 
-// Boot.
-buildCars();
-const params = new URLSearchParams(window.location.search);
-const autoplay = params.get('autoplay') === '1';
-const shot = Number(params.get('shot'));
-if (shot >= 1 && shot <= 4 && setupShot(shot, { world, race, track, cars: world.cars, hud })) {
-  state = 'race';
+function hudView() {
+  return {
+    state: game.state,
+    cars: game.cars,
+    player: game.player,
+    ordered: game.ordered,
+    raceTime: game.race.raceTime,
+    countdown: Math.max(0, game.countdownT),
+    banner: game.banner,
+    track,
+    gapAhead: game.player ? gapToAhead(game.player, game.ordered) : null,
+    muted: game.muted,
+  };
+}
+
+// ---- boot ------------------------------------------------------------------
+buildGrid();
+if (shotNum >= 1 && shotNum <= 4) {
+  stageShot(game, shotNum);
 } else {
-  renderMenu();
-  const startBtn = document.getElementById('start-btn');
-  if (startBtn) startBtn.addEventListener('click', () => startRace());
+  game.state = 'menu';
 }
-window.__lingkar = { world, get race() { return race; }, track, get state() { return state; } };
-requestAnimationFrame(loop);
+
+window.__lingkar = {
+  get state() {
+    return game.state;
+  },
+  world: {
+    get player() {
+      return game.player;
+    },
+    get cars() {
+      return game.cars;
+    },
+  },
+  track,
+  race: game.race,
+  version: 'v3',
+};
+
+requestAnimationFrame(frame);

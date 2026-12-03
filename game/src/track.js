@@ -1,178 +1,221 @@
-// LINGKAR SENJA — the circuit.
-//
-// One closed mountain loop, driven east along the bottom straight, up the
-// pine-forest S-curves on the right, through the "Tangga Naga" double
-// hairpin zigzag across the top, and back down the coastal straight on
-// the left. The centreline is a closed Catmull-Rom spline sampled densely
-// so every other module can ask: where am I, which way is the road, and
-// how sharp is the corner ahead?
-//
-// World units are pixels at zoom 1. The loop is about 6,400 units long;
-// a quick lap takes roughly half a minute.
+// LINGKAR SENJA — track definition: the sunset mountain loop.
+// A closed Catmull-Rom centreline through the control points below, sampled
+// by arc length. The loop's shape is the game's signature: a beach straight
+// along the bottom, pine-forest S-curves up the right side, the "Tangga Naga"
+// double hairpin across the top, and a coastal straight down the left.
 
-export const ROAD_HALF = 58;
-export const LAP_CHECKPOINTS = 8;
+export const WORLD_W = 3600;
+export const WORLD_H = 2400;
+export const TRACK_HALF = 65; // road half-width in world units
 
-// Control points in travel order. s = 0 is the start/finish line in the
-// middle of the bottom straight, heading east — so the grid sits on the
-// straight, not in the corner before it.
+// Control points in order of travel. s = 0 (the start/finish line) sits on
+// the bottom straight, cars heading east.
 const CONTROL = [
-  [1400, 1420], [1850, 1420], // bottom straight (coast), s = 0 mid-straight
-  [2120, 1240], [1980, 1020], [2180, 800], [2020, 580], // right S-curves (pine forest)
-  [1860, 380], [1620, 220], [1380, 380], [1140, 220], [900, 380], // top zigzag (Tangga Naga)
-  [560, 520], [380, 820], [400, 1120], // left coast, back down
-  [420, 1420], [900, 1420], // bottom straight, back to the line
+  [1500, 2000],
+  [2600, 2000],
+  [3150, 1880],
+  [3320, 1520],
+  [3060, 1240],
+  [3310, 960],
+  [3060, 660],
+  [2700, 470],
+  [2250, 400],
+  [1800, 430],
+  [1580, 670],
+  [1860, 900],
+  [2210, 910],
+  [2440, 700],
+  [2150, 620],
+  [1600, 590],
+  [1050, 700],
+  [560, 1100],
+  [440, 1600],
+  [600, 2000],
 ];
 
-const SAMPLES_PER_SEGMENT = 24;
+const TAU = Math.PI * 2;
 
+function wrapAngle(a) {
+  while (a > Math.PI) a -= TAU;
+  while (a < -Math.PI) a += TAU;
+  return a;
+}
+
+// Centripetal Catmull-Rom: one segment between p1 and p2, neighbours p0, p3.
 function catmullRom(p0, p1, p2, p3, t) {
-  const t2 = t * t;
-  const t3 = t2 * t;
-  return [
-    0.5 * (2 * p1[0] + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3),
-    0.5 * (2 * p1[1] + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3),
-  ];
+  const t0 = 0;
+  const t1 = Math.pow(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), 0.5) + t0;
+  const t2 = Math.pow(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]), 0.5) + t1;
+  const t3 = Math.pow(Math.hypot(p3[0] - p2[0], p3[1] - p2[1]), 0.5) + t2;
+  const tt = t1 + (t2 - t1) * t;
+  const lerp = (a, b, u, v) => {
+    const f = (tt - u) / (v - u);
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+  };
+  const a1 = lerp(p0, p1, t0, t1);
+  const a2 = lerp(p1, p2, t1, t2);
+  const a3 = lerp(p2, p3, t2, t3);
+  const b1 = lerp(a1, a2, t0, t2);
+  const b2 = lerp(a2, a3, t1, t3);
+  return lerp(b1, b2, t1, t2);
 }
 
-function wrapLength(s, length) {
-  return ((s % length) + length) % length;
-}
-
-/** Build the sampled track once; every lookup below is O(log n) or a small local scan. */
-export function buildTrack() {
+function buildSamples() {
   const n = CONTROL.length;
   const raw = [];
+  const SUB = 24;
   for (let i = 0; i < n; i++) {
     const p0 = CONTROL[(i - 1 + n) % n];
     const p1 = CONTROL[i];
     const p2 = CONTROL[(i + 1) % n];
     const p3 = CONTROL[(i + 2) % n];
-    for (let k = 0; k < SAMPLES_PER_SEGMENT; k++) {
-      raw.push(catmullRom(p0, p1, p2, p3, k / SAMPLES_PER_SEGMENT));
-    }
+    for (let k = 0; k < SUB; k++) raw.push(catmullRom(p0, p1, p2, p3, k / SUB));
   }
-  // Cumulative distance + heading per sample.
-  const samples = [];
-  let length = 0;
-  for (let i = 0; i < raw.length; i++) {
-    const [x, y] = raw[i];
-    const [nx, ny] = raw[(i + 1) % raw.length];
-    const seg = Math.hypot(nx - x, ny - y);
-    samples.push({ x, y, dist: length, angle: Math.atan2(ny - y, nx - x), seg });
-    length += seg;
+  // Cumulative arc length, then resample uniformly every STEP units.
+  const STEP = 6;
+  const cum = [0];
+  for (let i = 1; i <= raw.length; i++) {
+    const a = raw[i - 1];
+    const b = raw[i % raw.length];
+    cum.push(cum[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
   }
-  // Signed curvature per sample, smoothed over a few neighbours.
-  for (let i = 0; i < samples.length; i++) {
-    let turn = 0;
-    for (let k = -2; k <= 2; k++) {
-      const a = samples[(i + k + samples.length) % samples.length].angle;
-      const b = samples[(i + k + 1 + samples.length) % samples.length].angle;
-      let d = b - a;
-      while (d > Math.PI) d -= 2 * Math.PI;
-      while (d < -Math.PI) d += 2 * Math.PI;
-      turn += d;
-    }
-    samples[i].curv = turn / 5 / Math.max(1, samples[i].seg);
+  const total = cum[raw.length];
+  const count = Math.max(64, Math.round(total / STEP));
+  const pts = [];
+  let j = 0;
+  for (let i = 0; i < count; i++) {
+    const target = (i / count) * total;
+    while (j < raw.length - 1 && cum[j + 1] < target) j++;
+    const segLen = cum[j + 1] - cum[j] || 1;
+    const f = (target - cum[j]) / segLen;
+    const a = raw[j];
+    const b = raw[(j + 1) % raw.length];
+    pts.push({ x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f });
   }
+  // Heading per sample from neighbours.
+  for (let i = 0; i < count; i++) {
+    const a = pts[(i - 1 + count) % count];
+    const b = pts[(i + 1) % count];
+    pts[i].angle = Math.atan2(b.y - a.y, b.x - a.x);
+  }
+  return { pts, total: (count / count) * total, step: total / count };
+}
 
-  const indexAt = (s) => {
-    const w = wrapLength(s, length);
-    let lo = 0;
-    let hi = samples.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (samples[mid].dist <= w) lo = mid;
-      else hi = mid - 1;
-    }
-    return lo;
+export function buildTrack() {
+  const { pts, total, step } = buildSamples();
+  const count = pts.length;
+  const length = total;
+
+  const normS = (s) => {
+    let v = s % length;
+    if (v < 0) v += length;
+    return v;
   };
+  const indexAt = (s) => Math.floor(normS(s) / step) % count;
 
-  const pointAt = (s) => {
-    const i = indexAt(s);
-    const a = samples[i];
-    const b = samples[(i + 1) % samples.length];
-    const span = (b.dist - a.dist + length) % length || a.seg;
-    const t = Math.min(1, Math.max(0, (wrapLength(s, length) - a.dist + length) % length / span));
+  function pointAt(s) {
+    const ns = normS(s);
+    const i = Math.floor(ns / step);
+    const f = (ns - i * step) / step;
+    const a = pts[i % count];
+    const b = pts[(i + 1) % count];
     return {
-      x: a.x + (b.x - a.x) * t,
-      y: a.y + (b.y - a.y) * t,
-      angle: a.angle,
-      curv: a.curv,
+      x: a.x + (b.x - a.x) * f,
+      y: a.y + (b.y - a.y) * f,
+      angle: a.angle + wrapAngle(b.angle - a.angle) * f,
     };
-  };
-
-  const curvatureAt = (s) => pointAt(s).curv;
-
-  // Nearest centreline point, seeded with the caller's last answer so a
-  // car racing at speed only ever scans a small window. Falls back to a
-  // full scan when the hint is stale (a respawn, a teleport, a first lap).
-  const nearestS = (x, y, hintS = 0) => {
-    const hintIdx = indexAt(hintS);
-    const scan = (from, to) => {
-      let best = null;
-      for (let k = from; k <= to; k++) {
-        const i = ((k % samples.length) + samples.length) % samples.length;
-        const p = samples[i];
-        const d2 = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y);
-        if (!best || d2 < best.d2) best = { i, d2, p };
-      }
-      return best;
-    };
-    let best = scan(hintIdx - 48, hintIdx + 48);
-    if (Math.sqrt(best.d2) > 320) best = scan(0, samples.length - 1);
-    const p = best.p;
-    const nx = Math.cos(p.angle);
-    const ny = Math.sin(p.angle);
-    // Signed lateral offset: positive = left of the travel direction.
-    const lateral = (x - p.x) * -ny + (y - p.y) * nx;
-    const along = (x - p.x) * nx + (y - p.y) * ny;
-    return { s: wrapLength(p.dist + along, length), lateral, dist: Math.sqrt(best.d2) };
-  };
-
-  // Braking zones: orange paint on the road before every sharp corner, so
-  // a driver (and the AI) can see where to brake.
-  const brakingZones = [];
-  const SHARP = 0.007;
-  let inZone = false;
-  let zoneStart = 0;
-  for (let i = 0; i < samples.length; i++) {
-    const sharp = Math.abs(samples[i].curv) > SHARP;
-    if (sharp && !inZone) {
-      inZone = true;
-      zoneStart = samples[i].dist;
-    } else if (!sharp && inZone) {
-      inZone = false;
-      const entry = samples[i].dist;
-      brakingZones.push({ s0: wrapLength(zoneStart - 130, length), s1: entry });
-    }
   }
-  if (inZone) brakingZones.push({ s0: wrapLength(zoneStart - 130, length), s1: samples[samples.length - 1].dist });
 
+  function curvatureAt(s) {
+    const a1 = pointAt(s - 24).angle;
+    const a2 = pointAt(s + 24).angle;
+    return wrapAngle(a2 - a1) / 48;
+  }
+
+  // Braking paint: true where a sharp corner waits within the next 320 units.
+  const braking = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    const s = i * step;
+    let worst = 0;
+    for (let d = 80; d <= 320; d += 40) worst = Math.max(worst, Math.abs(curvatureAt(s + d)));
+    braking[i] = worst > 0.0021 ? 1 : 0;
+  }
+
+  // Nearest-centreline lookup. Cars move continuously, so search a window
+  // around the last known index and fall back to a full scan.
+  function locate(x, y, hint) {
+    let best = -1;
+    let bestD2 = Infinity;
+    const scan = (from, to) => {
+      for (let k = from; k < to; k++) {
+        const i = ((k % count) + count) % count;
+        const dx = pts[i].x - x;
+        const dy = pts[i].y - y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          best = i;
+        }
+      }
+    };
+    if (hint === undefined || hint < 0) {
+      scan(0, count);
+    } else {
+      scan(hint - 90, hint + 90);
+      if (bestD2 > 90 * 90) {
+        bestD2 = Infinity;
+        scan(0, count);
+      }
+    }
+    const p = pts[best];
+    const nx = x - p.x;
+    const ny = y - p.y;
+    // Signed lateral offset: +ve is to the left of travel.
+    const side = -Math.sin(p.angle) * nx + Math.cos(p.angle) * ny;
+    return { s: best * step, index: best, dist: Math.sqrt(bestD2), side, point: p };
+  }
+
+  // Eight sector gates, evenly spaced; a lap only counts when all were hit.
   const checkpoints = [];
-  for (let i = 0; i < LAP_CHECKPOINTS; i++) checkpoints.push((i / LAP_CHECKPOINTS) * length);
+  for (let k = 0; k < 8; k++) checkpoints.push((k / 8) * length);
 
-  // Start grid: six slots just behind the line, two columns.
-  const grid = [];
-  for (let i = 0; i < 6; i++) {
-    const s = wrapLength(-90 - Math.floor(i / 2) * 85, length);
-    const lateral = i % 2 === 0 ? -30 : 30;
-    const p = pointAt(s);
-    const nx = Math.cos(p.angle);
-    const ny = Math.sin(p.angle);
-    grid.push({ x: p.x - ny * lateral, y: p.y + nx * lateral, angle: p.angle });
+  // Start grid: two columns behind the line, staggered.
+  function gridSlot(row, col) {
+    const back = 46 + row * 62;
+    const lat = col === 0 ? -34 : 34;
+    const p = pointAt(-back);
+    return {
+      x: p.x + -Math.sin(p.angle) * lat,
+      y: p.y + Math.cos(p.angle) * lat,
+      angle: p.angle,
+      s: normS(-back),
+    };
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of pts) {
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x);
+    maxY = Math.max(maxY, p.y);
   }
 
   return {
-    samples,
+    pts,
+    count,
+    step,
     length,
-    halfWidth: ROAD_HALF,
+    braking,
+    checkpoints,
     pointAt,
     curvatureAt,
-    nearestS,
-    brakingZones,
-    checkpoints,
-    grid,
-    bounds: { minX: -80, minY: -80, maxX: 2560, maxY: 1780 },
+    locate,
+    gridSlot,
+    bounds: { minX, minY, maxX, maxY },
+    start: pointAt(0),
+    wrapAngle,
   };
 }

@@ -1,61 +1,45 @@
-// LINGKAR SENJA — hand-in program.
-//
-// Copies game/ and screenshots/ from this repository into the output
-// directory and writes /output/dossier.json with buildDossier from the
-// kit's vendor/makefun-game.ts (copied unchanged from the kit).
-// Runs on Node 22 with the standard library only; no network, no install.
-//
-//   MAKEFUN_OUTPUT_DIR=out node main.ts
-//
-// The grader runs it twice; both runs write the same bytes.
-import { chmodSync, cpSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+// LINGKAR SENJA — entrypoint: copies game/ and screenshots/ into /output
+// and writes /output/dossier.json with buildDossier from the kit's vendor
+// library. It only ever clears the CONTENTS of the output directory: the
+// directory itself is the grader's mount point and must never be removed,
+// renamed or re-chmodded. Standard library only; runs on Node 22 as-is.
+
 import { buildDossier } from './vendor/makefun-game.ts';
+import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync, chmodSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 
-const repoRoot = dirname(fileURLToPath(import.meta.url));
-const outDir = resolve(process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
+const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const root = new URL('.', import.meta.url).pathname;
 
-if (outDir === '/' || outDir === repoRoot) {
-  throw new Error(`main.ts: refusing to write the output into ${outDir}`);
-}
-
-// Clear only the entries inside the output directory, never the
-// directory itself: in the grader /output is a mount point the program
-// may write inside but may not remove, rename or chmod.
+// Empty the output directory's contents, leaving the directory itself.
 mkdirSync(outDir, { recursive: true });
 for (const entry of readdirSync(outDir)) {
   rmSync(join(outDir, entry), { recursive: true, force: true });
 }
-cpSync(join(repoRoot, 'game'), join(outDir, 'game'), { recursive: true });
-cpSync(join(repoRoot, 'screenshots'), join(outDir, 'screenshots'), { recursive: true });
 
-// Leave every file world-readable and every directory world-enterable
-// (and writable by us, so a second run can clear them again): copies
-// keep their source modes, which may be read-only.
-const makePublic = (dir) => {
+// Copy the game and its screenshots in.
+cpSync(join(root, 'game'), join(outDir, 'game'), { recursive: true });
+cpSync(join(root, 'screenshots'), join(outDir, 'screenshots'), { recursive: true });
+
+// Readable modes, so the grader can read the copies and a second run can
+// clear them again.
+function chmodTree(dir) {
   chmodSync(dir, 0o755);
   for (const entry of readdirSync(dir)) {
-    const p = join(dir, entry);
-    if (statSync(p).isDirectory()) {
-      chmodSync(p, 0o755);
-      makePublic(p);
-    } else {
-      chmodSync(p, 0o644);
-    }
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) chmodTree(path);
+    else chmodSync(path, 0o644);
   }
-};
-makePublic(join(outDir, 'game'));
-makePublic(join(outDir, 'screenshots'));
+}
+chmodTree(join(outDir, 'game'));
+chmodTree(join(outDir, 'screenshots'));
 
+// The dossier, byte for byte what the scorer rebuilds from the same files.
 const dossier = buildDossier(outDir, {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
-  game_max_bytes: 48 * 1024 * 1024,
-  game_path_max_bytes: 1000,
+  game_max_bytes: 50331648,
 });
-const dossierPath = join(outDir, 'dossier.json');
-writeFileSync(dossierPath, dossier);
-chmodSync(dossierPath, 0o644);
-console.log(`wrote ${dossierPath} (${dossier.length} bytes)`);
+writeFileSync(join(outDir, 'dossier.json'), dossier);
+chmodSync(join(outDir, 'dossier.json'), 0o644);

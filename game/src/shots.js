@@ -1,202 +1,131 @@
-// LINGKAR SENJA — deterministic screenshot states.
-//
-// ?shot=1..4 freezes the race into a staged frame: the cover (mid-pack
-// at the Tangga Naga hairpin, dusk falling), the start grid on the
-// checkered line, a drift through the pine-forest S-curves, and the
-// finish. Every car, speed, lap and particle is placed by hand from the
-// track itself, so the same URL always renders the same picture —
-// nothing here is random, and nothing is edited after the fact.
+// LINGKAR SENJA — staged screenshot setups (?shot=1..4). Each one places
+// the six cars at fixed, meaningful moments of a race and lets the live
+// simulation run from there, so the shot is a real render of the game, not
+// a posed picture: every car keeps driving on its AI for the 900 ms before
+// the shutter. The player car is AI-driven in staged shots too.
 
-function findHairpinS(track) {
-  let best = 0;
-  let bestCurv = 0;
-  for (const s of track.samples) {
-    if (s.y < 420 && Math.abs(s.curv) > bestCurv) {
-      bestCurv = Math.abs(s.curv);
-      best = s.dist;
-    }
+const LAP_TIME = 31.399; // a believable completed lap, for the BEST readout
+
+function place(game, car, lap, sFrac, speed) {
+  const s = sFrac * game.track.length;
+  const p = game.track.pointAt(s);
+  car.body.x = p.x;
+  car.body.y = p.y;
+  car.body.angle = p.angle;
+  car.body.s = s;
+  car.body.speed = speed;
+  car.body.lat = 0;
+  car.body.drift = 0;
+  car.body.driftMeter = 0;
+  car.body.boost = 0;
+  car.body.slipBoost = 0;
+  car.body.spin = 0;
+  car.body.trackIndex = -1;
+  car.lap = lap;
+  car.lapStart = game.race.raceTime - 20;
+  car.lapTimes = lap >= 2 ? [LAP_TIME] : [];
+  // Sector gates already passed on this lap (gate 0 is the start line).
+  let hit = 0;
+  for (const cp of game.track.checkpoints) {
+    if (cp <= s) hit++;
   }
-  return best;
+  car.checkpointsHit = hit;
+  car.prevS = s;
+  car.finishTime = null;
+  car.progress = (lap - 1) * game.track.length + s;
 }
 
-function findSCurveS(track) {
-  let best = 0;
-  let bestX = 0;
-  for (const s of track.samples) {
-    if (s.y > 850 && s.y < 1050 && s.x > bestX) {
-      bestX = s.x;
-      best = s.dist;
-    }
-  }
-  return best;
+function orderCars(game) {
+  const ordered = [...game.cars].sort((a, b) => b.progress - a.progress);
+  ordered.forEach((c, i) => {
+    c.position = i + 1;
+  });
+  return ordered;
 }
 
-function placeOnTrack(game, car, s, lateral, kmh) {
-  const { track } = game;
-  const p = track.pointAt(s);
-  const nx = -Math.sin(p.angle);
-  const ny = Math.cos(p.angle);
-  const b = car.body;
-  b.x = p.x + nx * lateral;
-  b.y = p.y + ny * lateral;
-  b.angle = p.angle;
-  const v = kmh / 0.85;
-  b.vx = Math.cos(p.angle) * v;
-  b.vy = Math.sin(p.angle) * v;
-  b.speed = v;
-  b.s = (((s % track.length) + track.length) % track.length);
-  b.lateral = lateral;
-  b.drifting = false;
-  b.driftTime = 0;
-  b.boostTime = 0;
-  b.slip = false;
-}
-
-function smokeTrail(game, car, count, spread) {
-  const b = car.body;
-  const fx = Math.cos(b.angle);
-  const fy = Math.sin(b.angle);
-  for (let i = 0; i < count; i++) {
-    const back = 26 + i * 16;
-    const side = (Math.sin(i * 2.7) * spread) | 0;
-    game.world.particles.push({
-      x: b.x - fx * back - fy * side,
-      y: b.y - fy * back + fx * side,
-      vx: 0, vy: 0,
-      life: 0.55 + (i % 3) * 0.18,
-      maxLife: 1.1,
-      size: 9 + (i % 4) * 3,
-      color: '#cfc8bd',
-    });
-  }
-}
-
-function baseSetup(game, { lap, raceTime, dusk, camX, camY, zoom }) {
-  const { world, race, cars } = game;
-  world.shot = true;
-  world.frozen = true;
-  world.dusk = dusk;
-  world.shake = 0;
-  world.particles.length = 0;
-  race.raceTime = raceTime;
-  for (const car of cars) {
-    car.lap = lap;
-    car.lapStart = raceTime - 24 - cars.indexOf(car) * 0.4;
-    car.bestLap = 31.4 + cars.indexOf(car) * 0.7;
-    car.nextCheckpoint = 4;
-    car.finished = false;
-    car.finishTime = null;
-  }
-  world.camera = { x: camX, y: camY, zoom };
-  game.hud.hideMenu();
-  game.hud.hideFinish();
-  game.hud.showPause(false);
-  game.hud.countdown(null);
-}
-
-function finishSetup(game) {
-  const { world, race, cars } = game;
-  for (const car of cars) {
-    car.totalDist = (car.lap - 1) * race.track.length + car.body.s;
-  }
-  game.hud.update(world, race);
-}
-
-/** Freeze the game into screenshot `n` (1..4). Returns false for other n. */
-export function setupShot(n, game) {
-  const { world, race, track, cars } = game;
-  const player = cars.find((c) => c.isPlayer);
-  const rivals = cars.filter((c) => !c.isPlayer);
-  const hairpinS = findHairpinS(track);
-  const sCurveS = findSCurveS(track);
+export function stageShot(game, n) {
+  const r = game.renderer;
+  game.autoDrive = true;
+  game.cameraModeOverride = null;
+  game.state = 'race';
+  game.race.raceTime = 62.8;
+  game.banner = null;
 
   if (n === 1) {
-    // Cover: mid-pack through the Tangga Naga double hairpin at dusk.
-    baseSetup(game, { lap: 2, raceTime: 58.2, dusk: 2, camX: track.pointAt(hairpinS).x, camY: track.pointAt(hairpinS).y, zoom: 0.6 });
-    placeOnTrack(game, rivals[0], hairpinS - 150, -24, 175);
-    placeOnTrack(game, rivals[1], hairpinS - 60, 26, 185);
-    placeOnTrack(game, player, hairpinS + 30, -12, 205);
-    player.body.drifting = true;
-    player.body.driftTime = 0.8;
-    placeOnTrack(game, rivals[2], hairpinS + 130, 30, 195);
-    placeOnTrack(game, rivals[3], hairpinS + 210, -28, 180);
-    placeOnTrack(game, rivals[4], hairpinS + 300, 12, 170);
-    player.position = 3;
-    rivals[0].position = 1;
-    rivals[1].position = 2;
-    rivals[2].position = 4;
-    rivals[3].position = 5;
-    rivals[4].position = 6;
-    smokeTrail(game, player, 12, 14);
-    smokeTrail(game, rivals[1], 6, 10);
-    game.hud.message('TANGGA NAGA — HAIRPIN GANDA', 60000);
-    finishSetup(game);
-    return true;
+    // COVER — the whole loop from above: every car mid-race, the finish
+    // line on the bottom straight, LAP 2/3 and the speed in the HUD. This
+    // is the one frame that must sell the track's shape.
+    game.cameraModeOverride = 'overview';
+    const spots = [
+      [game.cars[1], 2, 0.85, 318], // Kumbang leads
+      [game.cars[2], 2, 0.68, 312], // Rajawali
+      [game.player, 2, 0.52, 305], // Senja GT, 3rd
+      [game.cars[3], 2, 0.35, 298], // Lumba
+      [game.cars[4], 2, 0.18, 290], // Badak
+      [game.cars[5], 2, 0.02, 285], // Kunang
+    ];
+    for (const [car, lap, frac, speed] of spots) place(game, car, lap, frac, speed);
+    orderCars(game);
+    game.setBanner('TANGGA NAGA — HAIRPIN GANDA', 30);
+    return;
   }
 
   if (n === 2) {
-    // Start grid: six cars staged on the straight, checkered line ahead.
-    baseSetup(game, { lap: 1, raceTime: 0.6, dusk: 0, camX: track.pointAt(-40).x, camY: track.pointAt(-40).y, zoom: 0.68 });
-    cars.forEach((car, i) => {
-      const slot = track.grid[i];
-      const s = track.nearestS(slot.x, slot.y, 0).s;
-      placeOnTrack(game, car, s + 26 + i * 2, i % 2 === 0 ? -30 : 30, 52 + i * 4);
-      car.position = i + 1;
+    // START — the grid at GO: all six cars on their marks, the checkered
+    // line just ahead, LAP 1/3, speed climbing.
+    game.race.raceTime = 0.6;
+    game.gridCars();
+    for (const car of game.cars) {
+      car.body.speed = 58;
+      car.lapTimes = [];
       car.lapStart = 0;
-      car.bestLap = null;
-    });
-    player.position = 3;
-    game.hud.message('GO! — GAS!', 60000);
-    finishSetup(game);
-    return true;
+    }
+    orderCars(game);
+    game.setBanner('GO! — GAS!', 3);
+    return;
   }
 
   if (n === 3) {
-    // Drift: the player slides through the pine-forest S-curves, boost lit.
-    // Camera sits a little inside the curve so the frame stays full of road.
-    const sc = track.pointAt(sCurveS);
-    baseSetup(game, { lap: 2, raceTime: 74.6, dusk: 2, camX: sc.x - 350, camY: sc.y + 30, zoom: 0.66 });
-    placeOnTrack(game, rivals[0], sCurveS + 170, -20, 235);
-    placeOnTrack(game, player, sCurveS + 20, 14, 252);
-    player.body.drifting = true;
-    player.body.driftTime = 0.9;
-    player.body.boostTime = 0.6;
-    placeOnTrack(game, rivals[1], sCurveS - 190, -26, 228);
-    placeOnTrack(game, rivals[2], sCurveS - 420, 22, 215);
-    placeOnTrack(game, rivals[3], sCurveS - 640, -18, 205);
-    placeOnTrack(game, rivals[4], sCurveS - 700, 26, 198);
-    player.position = 2;
-    rivals[0].position = 1;
-    rivals[1].position = 3;
-    rivals[2].position = 4;
-    rivals[3].position = 5;
-    rivals[4].position = 6;
-    smokeTrail(game, player, 16, 18);
-    game.hud.message('DRIFT BERSIH — BOOST!', 60000);
-    finishSetup(game);
-    return true;
+    // DRIFT — the S-curves: the player mid-drift with smoke, skid marks
+    // and a full boost bar, a rival just ahead, the field tight behind.
+    const spots = [
+      [game.cars[1], 2, 0.365, 322], // Kumbang just ahead
+      [game.player, 2, 0.33, 308], // Senja GT drifting
+      [game.cars[2], 2, 0.30, 305],
+      [game.cars[3], 2, 0.27, 300],
+      [game.cars[4], 2, 0.235, 292],
+      [game.cars[5], 2, 0.20, 288],
+    ];
+    for (const [car, lap, frac, speed] of spots) place(game, car, lap, frac, speed);
+    orderCars(game);
+    // A drift that just happened: skid marks + smoke behind the player.
+    const p = game.player.body;
+    p.drift = 0.9;
+    p.driftMeter = 0.85;
+    p.boost = 1.1;
+    p.lat = 130;
+    for (let d = 30; d <= 220; d += 18) {
+      const q = game.track.pointAt(p.s - d);
+      r.addSkid(q.x, q.y, q.angle);
+      if (d % 54 < 18) r.spawnSmoke(q.x + 14, q.y + 10, true);
+    }
+    r.spawnSmoke(p.x - 30, p.y + 12, true);
+    r.spawnSmoke(p.x - 44, p.y - 10, true);
+    game.setBanner('DRIFT BERSIH — BOOST!', 3);
+    return;
   }
 
-  if (n === 4) {
-    // Finish: lap 3, the player crosses the checkered line first at dusk.
-    baseSetup(game, { lap: 3, raceTime: 96.4, dusk: 3, camX: track.pointAt(60).x, camY: track.pointAt(60).y, zoom: 0.7 });
-    placeOnTrack(game, player, 34, -8, 372);
-    placeOnTrack(game, rivals[0], track.length - 160, 24, 330);
-    placeOnTrack(game, rivals[1], track.length - 340, -22, 318);
-    placeOnTrack(game, rivals[2], track.length - 520, 18, 305);
-    placeOnTrack(game, rivals[3], track.length - 760, -26, 292);
-    placeOnTrack(game, rivals[4], track.length - 980, 20, 280);
-    player.position = 1;
-    rivals[0].position = 2;
-    rivals[1].position = 3;
-    rivals[2].position = 4;
-    rivals[3].position = 5;
-    rivals[4].position = 6;
-    player.bestLap = 29.8;
-    game.hud.message('FINISH! — JUARA LINGKAR SENJA', 60000);
-    finishSetup(game);
-    return true;
-  }
-
-  return false;
+  // FINISH — lap 3, the player about to take the checkered line in first,
+  // the field strung out behind, headlights on in the dusk.
+  const spots = [
+    [game.player, 3, 0.9975, 437], // Senja GT, about to cross
+    [game.cars[1], 2, 0.955, 415],
+    [game.cars[2], 2, 0.93, 408],
+    [game.cars[3], 2, 0.905, 400],
+    [game.cars[4], 2, 0.875, 392],
+    [game.cars[5], 2, 0.845, 385],
+  ];
+  for (const [car, lap, frac, speed] of spots) place(game, car, lap, frac, speed);
+  orderCars(game);
+  game.setBanner('FINISH! — JUARA LINGKAR SENJA', 30);
 }

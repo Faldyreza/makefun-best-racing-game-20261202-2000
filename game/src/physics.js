@@ -1,153 +1,165 @@
-// LINGKAR SENJA — car physics.
-//
-// Arcade vector physics: each car keeps a velocity vector and a heading.
-// The engine pushes along the heading, lateral grip drags the velocity
-// back toward the heading, and the handbrake (Space) loosens that grip so
-// the car slides — a clean drift exit pays a short boost, a drift held
-// too long spins the car. Grass and sand cut grip and top speed; the
-// track edge is a wall that bounces the car back and costs speed.
+// LINGKAR SENJA — arcade car physics: forward speed plus a lateral slide
+// that grip bleeds away. Asphalt grips, grass and sand do not; the handbrake
+// cuts grip on purpose so a drift can be held, and a clean drift exit pays
+// a short boost. Walls slide instead of stopping the car, so a bad line
+// costs time instead of ending the race.
 
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+import { TRACK_HALF } from './track.js';
 
-export function makeBody(x, y, angle) {
+const TAU = Math.PI * 2;
+
+export function wrapAngle(a) {
+  while (a > Math.PI) a -= TAU;
+  while (a < -Math.PI) a += TAU;
+  return a;
+}
+
+export function makeBody(x, y, angle, s) {
   return {
-    x, y, angle,
-    vx: 0, vy: 0,
-    speed: 0,
-    s: 0, lateral: 0, offTrack: false,
-    drifting: false, driftTime: 0, driftClean: true,
-    boostTime: 0, slipTime: 0, slip: false,
-    spinTime: 0, wallCooldown: 0,
+    x,
+    y,
+    angle,
+    s,
+    speed: 0, // forward speed, world units / second (display km/h = speed * 0.85)
+    lat: 0, // lateral slide velocity
+    offTrack: false,
+    onSand: false,
+    drift: 0, // seconds spent drifting continuously
+    driftMeter: 0, // 0..1, fills while drifting
+    boost: 0, // seconds of boost left
+    slip: 0, // seconds tucked in a slipstream
+    slipBoost: 0,
+    spin: 0, // seconds of lost control after an over-long drift
+    steerVis: 0, // smoothed steering input, for the rendered wheels
+    trackIndex: -1,
   };
 }
 
-// ctrl: { throttle 0..1, brake 0..1, steer -1..1, drift bool }
-// stats: { accel, topSpeed, grip, turn }
-// Returns events the race layer (and the sound engine) can react to.
-export function stepCar(car, ctrl, stats, track, dt) {
-  const events = { wall: false, driftBoost: false, slipBoost: false, spin: false };
-  car.wallCooldown = Math.max(0, car.wallCooldown - dt);
+// One physics step. `ctl` is { throttle 0..1, brake 0..1, steer -1..1,
+// drift bool }. `stats` is the car's tuning. Returns nothing; mutates body.
+export function stepBody(body, ctl, stats, track, dt) {
+  const loc = track.locate(body.x, body.y, body.trackIndex);
+  body.trackIndex = loc.index;
+  body.s = loc.s;
+  const off = loc.dist > TRACK_HALF - 4;
+  const sand = off && body.x < 640 && body.y > 900;
+  body.offTrack = off;
+  body.onSand = sand;
 
-  const fx = Math.cos(car.angle);
-  const fy = Math.sin(car.angle);
-  let forward = car.vx * fx + car.vy * fy;
-  let lateral = -car.vx * fy + car.vy * fx;
-  const speed = Math.hypot(car.vx, car.vy);
-  car.speed = speed;
+  const surface = sand ? 'sand' : off ? 'grass' : 'road';
+  const gripBase = surface === 'road' ? 7.5 : surface === 'grass' ? 2.6 : 1.7;
+  const topMul = surface === 'road' ? 1 : surface === 'grass' ? 0.58 : 0.45;
 
-  const boost = car.boostTime > 0;
-  if (boost) car.boostTime -= dt;
-  const topSpeed = stats.topSpeed * (boost ? 1.18 : 1) * (car.offTrack ? 0.6 : 1);
-  const accel = stats.accel * (boost ? 1.45 : 1) * (car.offTrack ? 0.5 : 1);
+  if (body.spin > 0) {
+    body.spin -= dt;
+    body.speed *= 1 - 2.2 * dt;
+  }
 
-  // Spinning: no control, the car pirouettes and scrubs speed off.
-  if (car.spinTime > 0) {
-    car.spinTime -= dt;
-    car.angle += 5.5 * dt;
-    forward *= 1 - 2.2 * dt;
-    lateral *= 1 - 2.2 * dt;
+  const wantDrift = ctl.drift && Math.abs(body.speed) > 90 && Math.abs(ctl.steer) > 0.15;
+  const drifting = wantDrift && body.spin <= 0;
+  const grip = drifting ? gripBase * 0.22 : gripBase;
+
+  // Steering: strong at low speed (so a slow car can always turn away from
+  // a wall), easing off as speed rises.
+  const steerAuthority = 2.5 / (1 + Math.abs(body.speed) / 240);
+  const steerRate = (drifting ? 1.55 : 1) * steerAuthority;
+  body.angle += ctl.steer * steerRate * dt * (body.spin > 0 ? 0.25 : 1);
+  body.steerVis += (ctl.steer - body.steerVis) * Math.min(1, dt * 10);
+
+  // Longitudinal: engine, brakes, drag, boost.
+  const top = stats.top * topMul * (body.boost > 0 ? 1.28 : 1) * (body.slipBoost > 0 ? 1.1 : 1);
+  if (ctl.throttle > 0 && body.spin <= 0) {
+    const pull = stats.accel * (1 - Math.max(0, body.speed) / top);
+    body.speed += Math.max(0, pull) * ctl.throttle * dt;
+  }
+  if (ctl.brake > 0) {
+    body.speed -= stats.brake * ctl.brake * dt;
+    if (body.speed < -70) body.speed = -70; // gentle reverse
+  }
+  body.speed -= body.speed * (surface === 'road' ? 0.12 : 0.55) * dt;
+  if (body.boost > 0) body.boost -= dt;
+  if (body.slipBoost > 0) body.slipBoost -= dt;
+
+  // Drift bookkeeping: hold it to bank boost, hold it too long to spin.
+  if (drifting) {
+    body.drift += dt;
+    body.driftMeter = Math.min(1, body.driftMeter + dt * 0.8);
   } else {
-    // Engine and brakes work along the heading.
-    forward += accel * ctrl.throttle * dt;
-    if (ctrl.brake > 0) {
-      if (forward > 12) forward -= 560 * ctrl.brake * dt;
-      else forward -= 260 * ctrl.brake * dt; // reverse, capped below
+    if (body.drift > 0.55 && body.drift < 1.7 && !off) {
+      body.boost = Math.max(body.boost, 1.15); // clean exit pays
     }
-    forward -= forward * 0.12 * dt;
-    forward -= Math.sign(forward) * 6 * dt;
-    if (forward < -95) forward = -95;
-
-    // Steering: sharper when slow, heavier when fast; drift exaggerates it.
-    // A floor keeps the car steerable at crawling speed, so a driver
-    // pinned against a wall can always turn away and recover.
-    const speedFactor = clamp(0.28 + speed / 220, 0, 1) * (1 - clamp(speed / 560, 0, 0.5));
-    const wantDrift = ctrl.drift && speed > 150 && Math.abs(ctrl.steer) > 0.15;
-    if (wantDrift && !car.drifting) {
-      car.drifting = true;
-      car.driftTime = 0;
-      car.driftClean = true;
+    if (body.drift >= 1.7) {
+      body.spin = 0.7; // overcooked drift
+      body.speed *= 0.55;
     }
-    if (wantDrift) car.driftTime += dt;
-    const yaw = ctrl.steer * stats.turn * speedFactor * (car.drifting ? 1.85 : 1);
-    car.angle += yaw * dt;
-
-    // Lateral grip: strong on asphalt, loose while drifting, weak off-track.
-    let gripLat = stats.grip;
-    if (car.drifting) gripLat = 1.15;
-    if (car.offTrack) gripLat *= 0.45;
-    lateral *= Math.exp(-gripLat * dt);
-    if (car.drifting) lateral += ctrl.steer * 90 * dt; // the slide feeds the slide
-
-    // Drift verdict when the driver lets go of Space.
-    if (car.drifting && !wantDrift) {
-      if (car.driftTime > 1.6) {
-        car.spinTime = 0.7;
-        forward *= 0.5;
-        events.spin = true;
-      } else if (car.driftTime > 0.35 && car.driftClean) {
-        car.boostTime = Math.max(car.boostTime, 1.1);
-        events.driftBoost = true;
-      }
-      car.drifting = false;
-      car.driftTime = 0;
-    }
-    if (car.drifting && car.driftTime > 1.6) car.driftClean = false;
-
-    // Slipstream: tucked behind a rival for a full second pays a boost.
-    if (car.slip) {
-      car.slipTime += dt;
-      if (car.slipTime > 1.0) {
-        car.boostTime = Math.max(car.boostTime, 1.0);
-        car.slipTime = 0;
-        events.slipBoost = true;
-      }
-    } else {
-      car.slipTime = Math.max(0, car.slipTime - dt * 2);
-    }
+    body.drift = 0;
+    body.driftMeter = Math.max(0, body.driftMeter - dt * 1.4);
   }
 
-  // Soft top speed: the car leans into the limit instead of hitting a wall.
-  if (forward > topSpeed) forward += (topSpeed - forward) * Math.min(1, 3 * dt);
+  // Velocity: forward plus the lateral slide that grip bleeds off.
+  const fx = Math.cos(body.angle);
+  const fy = Math.sin(body.angle);
+  const px = -fy;
+  const py = fx;
+  body.lat *= Math.max(0, 1 - grip * dt);
+  if (drifting) body.lat += ctl.steer * 260 * dt;
+  const vx = fx * body.speed + px * body.lat;
+  const vy = fy * body.speed + py * body.lat;
+  body.x += vx * dt;
+  body.y += vy * dt;
 
-  car.vx = fx * forward - fy * lateral;
-  car.vy = fy * forward + fx * lateral;
-  car.x += car.vx * dt;
-  car.y += car.vy * dt;
-
-  // Where am I on the road? Off-track slows the car; the edge bounces it.
-  const near = track.nearestS(car.x, car.y, car.s);
-  car.s = near.s;
-  car.lateral = near.lateral;
-  car.offTrack = Math.abs(near.lateral) > track.halfWidth - 8;
-  const edge = track.halfWidth + 12;
-  if (Math.abs(near.lateral) > edge) {
-    const p = track.pointAt(near.s);
-    const nx = -Math.sin(p.angle);
-    const ny = Math.cos(p.angle);
-    const sign = Math.sign(near.lateral);
-    car.x = p.x + nx * sign * edge;
-    car.y = p.y + ny * sign * edge;
-    const outward = car.vx * nx * sign + car.vy * ny * sign;
+  // Walls: clamp to the road edge and slide along it.
+  const loc2 = track.locate(body.x, body.y, body.trackIndex);
+  body.trackIndex = loc2.index;
+  body.s = loc2.s;
+  const maxDist = TRACK_HALF + 8;
+  if (loc2.dist > maxDist) {
+    const p = loc2.point;
+    const nx = (body.x - p.x) / loc2.dist;
+    const ny = (body.y - p.y) / loc2.dist;
+    body.x = p.x + nx * maxDist;
+    body.y = p.y + ny * maxDist;
+    // Remove the outward part of the velocity by recomputing from the slide.
+    const outward = vx * nx + vy * ny;
     if (outward > 0) {
-      // Kill only the velocity into the wall; speed along the wall
-      // survives, so the car slides instead of stopping dead.
-      car.vx -= nx * sign * outward;
-      car.vy -= ny * sign * outward;
-      car.vx *= 0.92;
-      car.vy *= 0.92;
+      body.speed *= 0.985;
+      body.lat *= 0.7;
     }
-    if (car.drifting) car.driftClean = false;
-    if (car.wallCooldown <= 0) {
-      car.wallCooldown = 0.35;
-      events.wall = true;
-    }
+    body.wallHit = true;
+  } else {
+    body.wallHit = false;
   }
-
-  car.speed = Math.hypot(car.vx, car.vy);
-  return events;
 }
 
-/** Speedometer reading: world units per second mapped to km/h. */
-export function speedKmh(car) {
-  return Math.round(Math.abs(car.speed) * 0.85);
+// Slipstream: `me` gains when tucked behind `other` on a straight.
+export function slipstreamGain(me, other) {
+  const dx = other.body.x - me.body.x;
+  const dy = other.body.y - me.body.y;
+  const d = Math.hypot(dx, dy);
+  if (d > 170 || d < 30) return false;
+  const fx = Math.cos(me.body.angle);
+  const fy = Math.sin(me.body.angle);
+  const ahead = (dx * fx + dy * fy) / d;
+  if (ahead < 0.82) return false;
+  const angleDiff = Math.abs(wrapAngle(other.body.angle - me.body.angle));
+  return angleDiff < 0.4 && me.body.speed > 200;
+}
+
+// Soft car-to-car push: separate overlaps, trade a little speed.
+export function separateCars(a, b) {
+  const dx = b.body.x - a.body.x;
+  const dy = b.body.y - a.body.y;
+  const d = Math.hypot(dx, dy);
+  const min = 44;
+  if (d >= min || d === 0) return;
+  const push = (min - d) / 2;
+  const nx = dx / d;
+  const ny = dy / d;
+  a.body.x -= nx * push;
+  a.body.y -= ny * push;
+  b.body.x += nx * push;
+  b.body.y += ny * push;
+  const avg = (a.body.speed + b.body.speed) / 2;
+  a.body.speed = avg * 0.96;
+  b.body.speed = avg * 0.96;
 }

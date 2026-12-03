@@ -1,52 +1,42 @@
-// LINGKAR SENJA — keyboard input.
-//
-// One place owns the keys: arrows/WASD drive, Space drifts, P pauses,
-// R restarts, M mutes, Enter starts. Edge-triggered keys (pause, restart,
-// start) are consumed once per press so holding the key does not repeat
-// the action. Arrow keys and Space never scroll the page.
+// LINGKAR SENJA — keyboard input. Read fresh every animation frame, so
+// every press answers in the same frame it lands.
 
-const PREVENT = new Set([
-  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space',
-]);
-
-export function createInput() {
-  const down = new Set();
-  const pressed = new Set();
-
-  window.addEventListener('keydown', (e) => {
-    if (PREVENT.has(e.code)) e.preventDefault();
-    if (!e.repeat) pressed.add(e.code);
-    down.add(e.code);
-  });
-  window.addEventListener('keyup', (e) => {
-    down.delete(e.code);
-  });
-  window.addEventListener('blur', () => {
-    down.clear();
-  });
-
-  const isDown = (...codes) => codes.some((c) => down.has(c));
-
-  return {
-    /** True once per physical press; clears after it is read. */
-    consume(code) {
-      if (pressed.has(code)) {
-        pressed.delete(code);
-        return true;
-      }
-      return false;
+export function makeInput() {
+  const keys = new Set();
+  const pressed = new Set(); // edge-triggered: consumed once per keydown
+  const input = {
+    keys,
+    pressed,
+    attach() {
+      window.addEventListener('keydown', (e) => {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
+        if (!e.repeat) pressed.add(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+        keys.add(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+      });
+      window.addEventListener('keyup', (e) => {
+        keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+      });
+      window.addEventListener('blur', () => keys.clear());
     },
-    /** Driving controls for this frame, from the keys held now. */
-    readDrive() {
+    down(...names) {
+      return names.some((n) => keys.has(n));
+    },
+    // True once for the frame after the key went down.
+    hit(...names) {
+      return names.some((n) => pressed.has(n));
+    },
+    endFrame() {
+      pressed.clear();
+    },
+    // Driving control for the player car.
+    drive() {
       return {
-        throttle: isDown('ArrowUp', 'KeyW') ? 1 : 0,
-        brake: isDown('ArrowDown', 'KeyS') ? 1 : 0,
-        steer: (isDown('ArrowRight', 'KeyD') ? 1 : 0) - (isDown('ArrowLeft', 'KeyA') ? 1 : 0),
-        drift: isDown('Space'),
+        throttle: this.down('ArrowUp', 'w') ? 1 : 0,
+        brake: this.down('ArrowDown', 's') ? 1 : 0,
+        steer: (this.down('ArrowRight', 'd') ? 1 : 0) - (this.down('ArrowLeft', 'a') ? 1 : 0),
+        drift: this.down(' '),
       };
     },
-    anyKey() {
-      return pressed.size > 0;
-    },
   };
+  return input;
 }

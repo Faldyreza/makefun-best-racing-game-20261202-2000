@@ -1,143 +1,278 @@
-// LINGKAR SENJA — the HUD and the screens around the race.
-//
-// Everything the driver needs, kept off the road: position top-left,
-// lap top-centre, speed top-right, with a boost bar under the speed.
-// The menu, the countdown, the pause card and the podium are DOM
-// overlays so they stay crisp at any window size.
+// LINGKAR SENJA — the heads-up display, drawn on the canvas so a
+// screenshot always carries it: position, lap, speed, drift/boost, the
+// sector banner, countdown, minimap, menu and podium. Big, high-contrast,
+// and kept off the road: nothing important hides behind it.
 
-import { formatTime, gapToAhead, ordinal } from './race.js';
-import { speedKmh } from './physics.js';
+import { formatTime, TOTAL_LAPS, bestLap } from './race.js';
 
-export function createHud() {
-  const $ = (id) => document.getElementById(id);
-  const el = {
-    hud: $('hud'),
-    pos: $('hud-pos'),
-    gap: $('hud-gap'),
-    lap: $('hud-lap'),
-    speedNum: $('hud-speed-num'),
-    boostFill: $('boost-fill'),
-    boostLabel: $('boost-label'),
-    best: $('hud-best'),
-    msg: $('hud-msg'),
-    count: $('hud-count'),
-    menu: $('menu'),
-    pause: $('pause'),
-    finish: $('finish'),
-    podium: $('podium'),
-    finishTitle: $('finish-title'),
-    finishSub: $('finish-sub'),
-    err: $('err'),
-  };
-  let msgTimer = null;
+function panel(g, x, y, w, h) {
+  g.fillStyle = 'rgba(10,8,16,0.55)';
+  g.beginPath();
+  g.roundRect(x, y, w, h, 10);
+  g.fill();
+}
 
-  const show = (node, on) => {
-    if (node) node.classList.toggle('hidden', !on);
-  };
+export function drawHud(g, W, H, view) {
+  // view: { state, cars, player, ordered, raceTime, countdown, banner,
+  //   track, menuSel, best, muted, paused }
+  const p = view.player;
+  g.textBaseline = 'alphabetic';
 
-  return {
-    update(world, race) {
-      const player = world.cars.find((c) => c.isPlayer);
-      if (!player) return;
-      const b = player.body;
-      el.pos.textContent = `POS ${player.position}/6`;
-      const gap = gapToAhead(race);
-      el.gap.textContent = gap === null
-        ? (player.position === 1 ? 'LEADER' : '')
-        : `GAP +${gap.toFixed(1)}s`;
-      el.lap.textContent = `LAP ${Math.min(player.lap, race.lapCount)}/${race.lapCount}`;
-      el.speedNum.textContent = `${speedKmh(b)}`;
-      el.best.textContent = `BEST ${formatTime(player.bestLap)}`;
-      const boostPct = Math.round(Math.min(1, Math.max(0, b.boostTime / 1.1)) * 100);
-      el.boostFill.style.width = `${boostPct}%`;
-      el.boostLabel.textContent = b.boostTime > 0
-        ? 'BOOST!'
-        : b.slip
-          ? 'SLIPSTREAM…'
-          : b.drifting
-            ? 'DRIFT…'
-            : 'DRIFT — SPACE';
-      el.boostLabel.classList.toggle('lit', b.boostTime > 0 || b.slip);
-    },
+  // --- top bar: position left, lap centre, speed right -------------------
+  panel(g, 14, 12, 190, 64);
+  g.textAlign = 'left';
+  g.font = 'bold 34px system-ui, sans-serif';
+  g.fillStyle = p.position === 1 ? '#ffd94a' : '#ffffff';
+  g.fillText(`POS ${p.position}/6`, 28, 44);
+  g.font = 'bold 15px system-ui, sans-serif';
+  g.fillStyle = '#ffd9a0';
+  const gap = view.gapAhead;
+  g.fillText(p.position === 1 ? 'LEADER' : gap === null ? '' : `GAP +${gap.toFixed(1)}s`, 28, 66);
 
-    message(text, ms = 1600) {
-      el.msg.textContent = text;
-      show(el.msg, true);
-      if (msgTimer) window.clearTimeout(msgTimer);
-      msgTimer = window.setTimeout(() => show(el.msg, false), ms);
-    },
+  panel(g, W / 2 - 110, 12, 220, 64);
+  g.textAlign = 'center';
+  g.font = 'bold 34px system-ui, sans-serif';
+  g.fillStyle = '#ffffff';
+  g.fillText(`LAP ${Math.min(p.lap, TOTAL_LAPS)}/${TOTAL_LAPS}`, W / 2, 44);
+  g.font = 'bold 15px system-ui, sans-serif';
+  g.fillStyle = '#ffd9a0';
+  const best = bestLap(p);
+  g.fillText(best === null ? 'BEST --:--.---' : `BEST ${formatTime(best)}`, W / 2, 66);
 
-    countdown(text) {
-      if (text === null) {
-        show(el.count, false);
-        return;
-      }
-      el.count.textContent = text;
-      el.count.classList.toggle('go', text === 'GO!');
-      show(el.count, true);
-    },
+  panel(g, W - 204, 12, 190, 64);
+  g.textAlign = 'right';
+  g.font = 'bold 40px system-ui, sans-serif';
+  g.fillStyle = '#ffffff';
+  const kmh = Math.round(Math.abs(p.body.speed) * 0.85);
+  g.fillText(`${kmh}`, W - 66, 48);
+  g.font = 'bold 15px system-ui, sans-serif';
+  g.fillStyle = '#cfc8b8';
+  g.fillText('km/h', W - 26, 48);
+  // Drift / boost bar.
+  const b = p.body;
+  const barW = 150;
+  const bx = W - 178;
+  const by = 62;
+  g.fillStyle = 'rgba(255,255,255,0.25)';
+  g.beginPath();
+  g.roundRect(bx, by, barW, 9, 4);
+  g.fill();
+  if (b.boost > 0 || b.slipBoost > 0) {
+    g.fillStyle = '#ffb02e';
+    g.beginPath();
+    g.roundRect(bx, by, barW, 9, 4);
+    g.fill();
+    g.font = 'bold 14px system-ui, sans-serif';
+    g.fillStyle = '#ffb02e';
+    g.fillText('BOOST!', W - 28, 86);
+  } else if (b.driftMeter > 0.05) {
+    g.fillStyle = '#7fd4ff';
+    g.beginPath();
+    g.roundRect(bx, by, barW * b.driftMeter, 9, 4);
+    g.fill();
+    g.font = 'bold 14px system-ui, sans-serif';
+    g.fillStyle = '#cfeeff';
+    g.fillText('DRIFT — SPACE', W - 28, 86);
+  } else {
+    g.font = 'bold 14px system-ui, sans-serif';
+    g.fillStyle = '#cfc8b8';
+    g.fillText('DRIFT — SPACE', W - 28, 86);
+  }
 
-    showMenu(playerDefs, selectedId, onPick) {
-      const list = $('car-list');
-      list.innerHTML = '';
-      for (const def of playerDefs) {
-        const btn = document.createElement('button');
-        btn.className = `car-btn${def.id === selectedId ? ' selected' : ''}`;
-        btn.innerHTML = `<span class="car-swatch" style="background:${def.color}"></span>
-          <span class="car-name">${def.name}</span>
-          <span class="car-blurb">${def.blurb}</span>`;
-        btn.addEventListener('click', () => onPick(def.id));
-        list.appendChild(btn);
-      }
-      show(el.menu, true);
-      show(el.hud, false);
-    },
+  // --- sector banner -------------------------------------------------------
+  if (view.banner) {
+    g.textAlign = 'center';
+    g.font = 'bold 30px system-ui, sans-serif';
+    g.lineWidth = 6;
+    g.strokeStyle = 'rgba(10,8,14,0.8)';
+    g.strokeText(view.banner, W / 2, 128);
+    g.fillStyle = '#ffd94a';
+    g.fillText(view.banner, W / 2, 128);
+  }
 
-    hideMenu() {
-      show(el.menu, false);
-      show(el.hud, true);
-    },
+  // --- countdown ------------------------------------------------------------
+  if (view.state === 'countdown') {
+    const n = view.countdown;
+    const label = n > 0.5 ? String(Math.ceil(n)) : 'GO!';
+    g.textAlign = 'center';
+    g.font = 'bold 120px system-ui, sans-serif';
+    g.lineWidth = 10;
+    g.strokeStyle = 'rgba(10,8,14,0.85)';
+    g.strokeText(label, W / 2, H / 2 + 40);
+    g.fillStyle = n > 0.5 ? '#ff5a3c' : '#7dff6a';
+    g.fillText(label, W / 2, H / 2 + 40);
+    // Lights.
+    for (let i = 0; i < 3; i++) {
+      g.fillStyle = n > 2 - i ? '#ff3b30' : 'rgba(255,255,255,0.25)';
+      g.beginPath();
+      g.arc(W / 2 - 70 + i * 70, H / 2 - 90, 22, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
 
-    showPause(on) {
-      show(el.pause, on);
-    },
+  // --- minimap ---------------------------------------------------------------
+  const mmW = 208;
+  const mmH = 148;
+  const mx = W - mmW - 14;
+  const my = H - mmH - 14;
+  panel(g, mx - 8, my - 8, mmW + 16, mmH + 26);
+  const tr = view.track;
+  const bd = tr.bounds;
+  const zx = mmW / (bd.maxX - bd.minX);
+  const zy = mmH / (bd.maxY - bd.minY);
+  const z = Math.min(zx, zy);
+  const ox = mx + (mmW - (bd.maxX - bd.minX) * z) / 2 - bd.minX * z;
+  const oy = my + (mmH - (bd.maxY - bd.minY) * z) / 2 - bd.minY * z;
+  g.strokeStyle = 'rgba(255,255,255,0.75)';
+  g.lineWidth = 3;
+  g.beginPath();
+  tr.pts.forEach((pt, i) => {
+    const x = ox + pt.x * z;
+    const y = oy + pt.y * z;
+    if (i === 0) g.moveTo(x, y);
+    else g.lineTo(x, y);
+  });
+  g.closePath();
+  g.stroke();
+  // Finish tick on the minimap.
+  const fp = tr.pointAt(0);
+  g.strokeStyle = '#ffd94a';
+  g.lineWidth = 4;
+  g.beginPath();
+  g.moveTo(ox + fp.x * z - 6, oy + fp.y * z);
+  g.lineTo(ox + fp.x * z + 6, oy + fp.y * z);
+  g.stroke();
+  for (const car of view.cars) {
+    g.fillStyle = car.color;
+    g.beginPath();
+    g.arc(ox + car.body.x * z, oy + car.body.y * z, car.isPlayer ? 6 : 4.5, 0, Math.PI * 2);
+    g.fill();
+    if (car.isPlayer) {
+      g.strokeStyle = '#ffd94a';
+      g.lineWidth = 2;
+      g.stroke();
+    }
+  }
+  g.textAlign = 'left';
+  g.font = 'bold 12px system-ui, sans-serif';
+  g.fillStyle = '#cfc8b8';
+  g.fillText('LINGKAR SENJA', mx, my + mmH + 12);
 
-    showFinish(race) {
-      const player = race.cars.find((c) => c.isPlayer);
-      const order = [...race.cars].sort((a, b) => {
-        if (a.finished && b.finished) return a.finishTime - b.finishTime;
-        if (a.finished) return -1;
-        if (b.finished) return 1;
-        return b.totalDist - a.totalDist;
-      });
-      el.finishTitle.textContent = player.position === 1
-        ? 'JUARA LINGKAR SENJA!'
-        : `FINISH — ${ordinal(player.position)}`;
-      el.finishSub.textContent = player.position === 1
-        ? 'Tiga lap, lima rival, satu senja. Podium milikmu.'
-        : `Total ${formatTime(player.finishTime)} · Best lap ${formatTime(player.bestLap)}`;
-      el.podium.innerHTML = '';
-      order.forEach((car, i) => {
-        const row = document.createElement('div');
-        row.className = `podium-row${car.isPlayer ? ' me' : ''}`;
-        const time = car.finished ? formatTime(car.finishTime) : `LAP ${Math.min(car.lap, race.lapCount)}/${race.lapCount}`;
-        row.innerHTML = `<span class="pod-pos">${i + 1}</span>
-          <span class="pod-swatch" style="background:${car.color}"></span>
-          <span class="pod-name">${car.name}</span>
-          <span class="pod-time">${time}</span>
-          <span class="pod-best">${formatTime(car.bestLap)}</span>`;
-        el.podium.appendChild(row);
-      });
-      show(el.finish, true);
-    },
+  // --- pause / mute hints -----------------------------------------------------
+  g.textAlign = 'left';
+  g.font = '13px system-ui, sans-serif';
+  g.fillStyle = 'rgba(255,255,255,0.6)';
+  g.fillText(view.muted ? 'M — SUARA MATI · P — JEDA · R — ULANG' : 'P — JEDA · R — ULANG · M — SUARA', 16, H - 16);
 
-    hideFinish() {
-      show(el.finish, false);
-    },
+  if (view.state === 'pause') {
+    g.fillStyle = 'rgba(8,6,14,0.6)';
+    g.fillRect(0, 0, W, H);
+    g.textAlign = 'center';
+    g.font = 'bold 64px system-ui, sans-serif';
+    g.fillStyle = '#ffffff';
+    g.fillText('JEDA', W / 2, H / 2);
+    g.font = '20px system-ui, sans-serif';
+    g.fillStyle = '#cfc8b8';
+    g.fillText('P — lanjut · R — ulang dari awal', W / 2, H / 2 + 40);
+  }
+}
 
-    error(text) {
-      el.err.textContent = text;
-      show(el.err, true);
-    },
-  };
+export function drawMenu(g, W, H, view) {
+  // view: { menuSel, best, track }
+  g.fillStyle = 'rgba(12,8,20,0.45)';
+  g.fillRect(0, 0, W, H);
+  g.textAlign = 'center';
+  g.font = 'bold 84px system-ui, sans-serif';
+  g.lineWidth = 10;
+  g.strokeStyle = 'rgba(10,6,16,0.9)';
+  g.strokeText('LINGKAR SENJA', W / 2, 168);
+  const grad = g.createLinearGradient(W / 2 - 320, 100, W / 2 + 320, 100);
+  grad.addColorStop(0, '#ffb02e');
+  grad.addColorStop(0.5, '#ff5a3c');
+  grad.addColorStop(1, '#b45cf6');
+  g.fillStyle = grad;
+  g.fillText('LINGKAR SENJA', W / 2, 168);
+  g.font = '22px system-ui, sans-serif';
+  g.fillStyle = '#ffe9c9';
+  g.fillText('Balapan senja di Lingkar Senja — 3 lap, 6 mobil, 1 juara.', W / 2, 208);
+  g.font = 'bold 20px system-ui, sans-serif';
+  g.fillStyle = '#ffd94a';
+  g.fillText('PILIH MOBIL — ← → lalu ENTER', W / 2, 268);
+  const choices = view.menuCars;
+  choices.forEach((c, i) => {
+    const x = W / 2 + (i - 1) * 260;
+    const y = 330;
+    const sel = i === view.menuSel;
+    g.fillStyle = sel ? 'rgba(255,217,74,0.22)' : 'rgba(10,8,16,0.55)';
+    g.beginPath();
+    g.roundRect(x - 110, y - 46, 220, 150, 14);
+    g.fill();
+    if (sel) {
+      g.strokeStyle = '#ffd94a';
+      g.lineWidth = 3;
+      g.stroke();
+    }
+    // Car chip.
+    g.save();
+    g.translate(x, y + 8);
+    g.fillStyle = c.color;
+    g.beginPath();
+    g.roundRect(-42, -13, 84, 26, 12);
+    g.fill();
+    g.fillStyle = 'rgba(20,28,40,0.85)';
+    g.beginPath();
+    g.roundRect(-8, -9, 16, 18, 3);
+    g.fill();
+    g.restore();
+    g.font = 'bold 20px system-ui, sans-serif';
+    g.fillStyle = '#ffffff';
+    g.fillText(c.name, x, y + 62);
+    g.font = '15px system-ui, sans-serif';
+    g.fillStyle = '#cfc8b8';
+    g.fillText(c.blurb, x, y + 86);
+  });
+  g.font = 'bold 26px system-ui, sans-serif';
+  g.fillStyle = '#ffffff';
+  g.fillText('ENTER — MULAI BALAPAN', W / 2, 560);
+  g.font = '17px system-ui, sans-serif';
+  g.fillStyle = '#e8ddc8';
+  g.fillText('↑/W gas · ↓/S rem · ←→/A D setir · SPACE drift · P jeda · R ulang · M suara', W / 2, 596);
+  if (view.best) {
+    g.fillStyle = '#ffd9a0';
+    g.fillText(`Waktu terbaik: ${formatTime(view.best)}`, W / 2, 628);
+  }
+}
+
+export function drawFinish(g, W, H, view) {
+  // view: { ordered, player, raceTime }
+  g.fillStyle = 'rgba(8,6,14,0.62)';
+  g.fillRect(0, 0, W, H);
+  g.textAlign = 'center';
+  const won = view.player.position === 1;
+  g.font = 'bold 56px system-ui, sans-serif';
+  g.fillStyle = won ? '#ffd94a' : '#ffffff';
+  g.fillText(won ? 'JUARA LINGKAR SENJA!' : 'FINISH!', W / 2, 120);
+  g.font = '22px system-ui, sans-serif';
+  g.fillStyle = '#ffe9c9';
+  g.fillText(`Total ${formatTime(view.raceTime)} · Lap terbaik ${formatTime(bestLap(view.player))}`, W / 2, 158);
+  // Podium table.
+  const x0 = W / 2 - 260;
+  view.ordered.forEach((car, i) => {
+    const y = 200 + i * 52;
+    g.fillStyle = i === 0 ? 'rgba(255,217,74,0.20)' : 'rgba(255,255,255,0.07)';
+    g.beginPath();
+    g.roundRect(x0, y, 520, 44, 8);
+    g.fill();
+    g.textAlign = 'left';
+    g.font = 'bold 22px system-ui, sans-serif';
+    g.fillStyle = car.isPlayer ? '#ffd94a' : '#ffffff';
+    g.fillText(`${i + 1}. ${car.name}`, x0 + 18, y + 30);
+    g.textAlign = 'right';
+    g.fillStyle = '#e8ddc8';
+    g.fillText(car.finishTime === null ? '—' : formatTime(car.finishTime), x0 + 502, y + 30);
+  });
+  g.textAlign = 'center';
+  g.font = 'bold 22px system-ui, sans-serif';
+  g.fillStyle = '#ffffff';
+  g.fillText('R — BALAPAN LAGI', W / 2, 200 + 6 * 52 + 34);
 }

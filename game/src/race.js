@@ -1,123 +1,99 @@
-// LINGKAR SENJA — race rules.
-//
-// Laps, checkpoints, positions and the finish. Eight checkpoints ring
-// the loop and must be passed in order: cut the track and the lap simply
-// does not count — the driver has to come around again and do it
-// properly. Positions come from total distance covered, so a car a lap
-// down never shows ahead of a car on the lead lap. Slipstream is checked
-// here too: tuck in behind a rival on a straight and the car gains speed.
+// LINGKAR SENJA — race bookkeeping: laps, sector checkpoints that stop
+// corner-cutting, live positions, gaps, and the finish order.
 
-const SECTORS = 8;
+export const TOTAL_LAPS = 3;
 
-export function createRace(track, cars) {
+export function makeRace(track) {
   return {
-    track,
-    cars,
     raceTime: 0,
-    lapCount: 3,
-    over: false,
+    state: 'menu',
     winner: null,
-    events: [],
+    finishAt: 0, // raceTime when the last car may be called finished
   };
 }
 
-function sectorOf(track, s) {
-  const size = track.length / SECTORS;
-  return Math.floor((((s % track.length) + track.length) % track.length) / size);
-}
-
-/** Advance every car one step: checkpoints, laps, positions, slipstream. */
-export function updateRace(race, dt) {
-  const { track, cars } = race;
-  race.raceTime += dt;
-  race.events.length = 0;
-
-  for (const car of cars) {
-    const b = car.body;
-    car.totalDist = (car.lap - 1) * track.length + b.s;
-
-    // Checkpoint in order: only the next sector advances the count.
-    const sector = sectorOf(track, b.s);
-    if (sector === car.nextCheckpoint % SECTORS) {
-      car.nextCheckpoint += 1;
-    }
-    if (sector === 0 && car.nextCheckpoint >= SECTORS + 1) {
-      // Crossed the line having passed every checkpoint: a lap counts.
-      const lapTime = race.raceTime - car.lapStart;
-      car.lapTimes.push(lapTime);
-      if (car.bestLap === null || lapTime < car.bestLap) car.bestLap = lapTime;
-      car.lap += 1;
-      car.lapStart = race.raceTime;
-      car.nextCheckpoint = 1;
-      race.events.push({ type: 'lap', car, lapTime, lap: car.lap - 1 });
-      if (car.lap > race.lapCount && !car.finished) {
-        car.finished = true;
-        car.finishTime = race.raceTime;
-        race.events.push({ type: 'finish', car });
-      }
-    }
-
-    // Slipstream: within 140 units behind a car, nearly on its line.
-    b.slip = false;
-    if (b.speed > 150) {
-      for (const other of cars) {
-        if (other === car) continue;
-        let ds = other.body.s - b.s;
-        ds = ((ds % track.length) + track.length) % track.length;
-        if (ds > 6 && ds < 150 && Math.abs(other.body.lateral - b.lateral) < 34) {
-          b.slip = true;
-          break;
+// Advance one car across the start line and its sector gates.
+// `now` is the race clock in seconds.
+export function updateCarProgress(car, track, now) {
+  const L = track.length;
+  // Sector gates: the car must cross them in order for the lap to count.
+  const nextCp = track.checkpoints[car.checkpointsHit % 8];
+  let ds = nextCp - car.body.s;
+  if (ds > L / 2) ds -= L;
+  if (ds < -L / 2) ds += L;
+  // Crossed the next gate if it just passed behind us (within 90 units).
+  if (ds < 0 && ds > -90) {
+    car.checkpointsHit++;
+    car.checkpointMask |= 1 << (car.checkpointsHit - 1) % 8;
+  }
+  // Lap line: s wrapped from near L back to near 0.
+  if (car.prevS !== undefined) {
+    let d = car.body.s - car.prevS;
+    if (d > L / 2) d -= L;
+    if (d < -L / 2) d += L;
+    car.wrappedS = (car.wrappedS || 0) + d;
+    if (car.body.s < 120 && car.prevS > L - 120 && d > 0) {
+      // Crossed the line backwards/forwards: only counts with all 8 gates.
+      if (car.checkpointsHit >= 8) {
+        const lapTime = now - car.lapStart;
+        car.lapTimes.push(lapTime);
+        car.lap++;
+        car.lapStart = now;
+        car.checkpointsHit = 0;
+        car.checkpointMask = 0;
+        if (car.lap > TOTAL_LAPS && car.finishTime === null) {
+          car.finishTime = now;
         }
+      } else {
+        // Cut the track: no lap, gates reset, the car keeps its old lap.
+        car.checkpointsHit = 0;
+        car.checkpointMask = 0;
       }
     }
   }
-
-  // Positions: finishers first by time, the rest by distance covered.
-  const order = [...cars].sort((a, b) => {
-    if (a.finished && b.finished) return a.finishTime - b.finishTime;
-    if (a.finished) return -1;
-    if (b.finished) return 1;
-    return b.totalDist - a.totalDist;
-  });
-  order.forEach((car, i) => {
-    const prev = car.position;
-    car.position = i + 1;
-    if (car.isPlayer && prev !== car.position) {
-      race.events.push({ type: 'position', car, position: car.position });
-    }
-  });
-
-  const player = cars.find((c) => c.isPlayer);
-  if (player && player.finished && !race.over) {
-    const allDone = cars.every((c) => c.finished);
-    if (allDone || race.raceTime > player.finishTime + 25) {
-      race.over = true;
-      race.winner = order[0];
-      race.events.push({ type: 'raceover', winner: race.winner });
-    }
-  }
-  return race.events;
+  car.prevS = car.body.s;
+  car.progress = (car.lap - 1) * L + car.body.s;
 }
 
-/** Gap from the player to the car ahead, in seconds (null on lap one). */
-export function gapToAhead(race) {
-  const player = race.cars.find((c) => c.isPlayer);
-  if (!player || player.position <= 1) return null;
-  const ahead = race.cars.find((c) => c.position === player.position - 1);
-  if (!ahead) return null;
-  const ds = ahead.totalDist - player.totalDist;
-  const speed = Math.max(60, player.body.speed);
-  return ds / speed;
+// Rank every car by progress; returns the ordered array. Also sets each
+// car's `position` and the rubber-band multiplier that keeps the field tight.
+export function rankCars(cars, player) {
+  const ordered = [...cars].sort((a, b) => b.progress - a.progress);
+  ordered.forEach((c, i) => {
+    c.position = i + 1;
+  });
+  const pProg = player.progress;
+  for (const c of cars) {
+    if (c.isPlayer) {
+      c.rubber = 1;
+      continue;
+    }
+    const gap = pProg - c.progress; // +ve: the AI trails the player
+    if (gap > 800) c.rubber = 1.05; // catch up
+    else if (gap < -800) c.rubber = 0.96; // let the player catch up
+    else c.rubber = 1;
+  }
+  return ordered;
+}
+
+// Time gap from `car` to the car directly ahead of it, in seconds.
+export function gapToAhead(car, ordered) {
+  const i = ordered.indexOf(car);
+  if (i <= 0) return null;
+  const ahead = ordered[i - 1];
+  const dProg = ahead.progress - car.progress;
+  const speed = Math.max(60, car.body.speed);
+  return dProg / speed;
+}
+
+export function bestLap(car) {
+  if (car.lapTimes.length === 0) return null;
+  return Math.min(...car.lapTimes);
 }
 
 export function formatTime(t) {
-  if (t === null || t === undefined || !Number.isFinite(t)) return '--:--.---';
+  if (t === null || t === undefined) return '--:--.---';
   const m = Math.floor(t / 60);
-  const s = Math.floor(t % 60);
-  const ms = Math.floor((t % 1) * 1000);
-  return `${m}:${String(s).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
-}
-
-export function ordinal(n) {
-  return ['1st', '2nd', '3rd', '4th', '5th', '6th'][n - 1] ?? `${n}th`;
+  const s = t - m * 60;
+  return `${m}:${s.toFixed(3).padStart(6, '0')}`;
 }
