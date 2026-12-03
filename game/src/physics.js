@@ -62,7 +62,7 @@ export function stepBody(body, ctl, stats, track, dt) {
   // Steering: strong at low speed (so a slow car can always turn away from
   // a wall), easing off as speed rises — but never so weak that the car
   // cannot hold the tightest hairpin flat out.
-  const steerAuthority = 3.4 / (1 + Math.abs(body.speed) / 300);
+  const steerAuthority = 4.2 / (1 + Math.abs(body.speed) / 280);
   const steerRate = (drifting ? 1.55 : 1) * steerAuthority;
   body.angle += ctl.steer * steerRate * dt * (body.spin > 0 ? 0.25 : 1);
   body.steerVis += (ctl.steer - body.steerVis) * Math.min(1, dt * 10);

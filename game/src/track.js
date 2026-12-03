@@ -14,19 +14,27 @@ const CONTROL = [
   [1500, 2000],
   [2600, 2000],
   [3150, 1880],
-  [3320, 1520],
-  [3060, 1240],
-  [3310, 960],
-  [3060, 660],
+  [3300, 1560],
+  [3200, 1280],
+  [3260, 1000],
+  [3080, 720],
   [2700, 470],
   [2250, 400],
   [1800, 430],
-  [1580, 670],
-  [1860, 900],
+  [1700, 430],
+  [1534, 499],
+  [1465, 665],
+  [1534, 831],
+  [1700, 900],
+  [2050, 910],
   [2210, 910],
-  [2440, 700],
-  [2150, 620],
-  [1600, 590],
+  [2360, 890],
+  [2473, 843],
+  [2520, 730],
+  [2473, 617],
+  [2360, 570],
+  [2150, 600],
+  [1600, 570],
   [1050, 700],
   [560, 1100],
   [440, 1600],
@@ -97,6 +105,31 @@ function buildSamples() {
     const a = pts[(i - 1 + count) % count];
     const b = pts[(i + 1) % count];
     pts[i].angle = Math.atan2(b.y - a.y, b.x - a.x);
+  }
+  // Two gentle smoothing passes round the spline's kinks (the hairpin
+  // apexes and the S-curve inflections) without moving the road far from
+  // its control points: a kinked apex drives like a wall, a round one
+  // drives like a corner.
+  for (let pass = 0; pass < 2; pass++) {
+    const smoothed = pts.map((p, i) => {
+      const a = pts[(i - 2 + count) % count];
+      const b = pts[(i - 1 + count) % count];
+      const c = pts[(i + 1) % count];
+      const d = pts[(i + 2) % count];
+      return {
+        x: (a.x + b.x * 2 + p.x * 4 + c.x * 2 + d.x) / 10,
+        y: (a.y + b.y * 2 + p.y * 4 + c.y * 2 + d.y) / 10,
+      };
+    });
+    for (let i = 0; i < count; i++) {
+      pts[i].x = smoothed[i].x;
+      pts[i].y = smoothed[i].y;
+    }
+    for (let i = 0; i < count; i++) {
+      const a = pts[(i - 1 + count) % count];
+      const b = pts[(i + 1) % count];
+      pts[i].angle = Math.atan2(b.y - a.y, b.x - a.x);
+    }
   }
   return { pts, total: (count / count) * total, step: total / count };
 }
