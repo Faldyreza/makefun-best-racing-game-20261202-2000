@@ -145,7 +145,10 @@ export function slipstreamGain(me, other) {
   return angleDiff < 0.4 && me.body.speed > 200;
 }
 
-// Soft car-to-car push: separate overlaps, trade a little speed.
+// Soft car-to-car push: separate overlaps, and the car behind yields —
+// it takes the leader's speed, so a pack cannot compress into a blob and
+// a faster car behind a slower one waits for a passing chance instead of
+// shoving through.
 export function separateCars(a, b) {
   const dx = b.body.x - a.body.x;
   const dy = b.body.y - a.body.y;
@@ -159,7 +162,7 @@ export function separateCars(a, b) {
   a.body.y -= ny * push;
   b.body.x += nx * push;
   b.body.y += ny * push;
-  const avg = (a.body.speed + b.body.speed) / 2;
-  a.body.speed = avg * 0.96;
-  b.body.speed = avg * 0.96;
+  const ahead = a.progress >= b.progress ? a : b;
+  const behind = ahead === a ? b : a;
+  if (behind.body.speed > ahead.body.speed) behind.body.speed = ahead.body.speed * 0.98;
 }

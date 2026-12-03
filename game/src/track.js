@@ -184,7 +184,7 @@ export function buildTrack() {
 
   // Start grid: two columns behind the line, staggered.
   function gridSlot(row, col) {
-    const back = 46 + row * 88;
+    const back = 46 + row * 120;
     const lat = col === 0 ? -40 : 40;
     const p = pointAt(-back);
     return {
