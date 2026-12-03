@@ -61,7 +61,7 @@ export function stepBody(body, ctl, stats, track, dt) {
   body.onSand = sand;
 
   const surface = sand ? 'sand' : off ? 'grass' : 'road';
-  const gripBase = surface === 'road' ? 9.5 : surface === 'grass' ? 2.6 : 1.7;
+  const gripBase = surface === 'road' ? 6.0 : surface === 'grass' ? 2.6 : 1.7;
   const topMul = surface === 'road' ? 1 : surface === 'grass' ? 0.58 : 0.45;
 
   if (body.spin > 0) {
