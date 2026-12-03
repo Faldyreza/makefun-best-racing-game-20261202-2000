@@ -353,7 +353,9 @@ window.__lingkar = {
     },
   },
   track,
-  race: game.race,
+  get race() {
+    return game.race;
+  },
   version: 'v3',
 };
 
