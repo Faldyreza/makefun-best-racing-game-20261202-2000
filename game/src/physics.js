@@ -61,11 +61,15 @@ export function stepBody(body, ctl, stats, track, dt) {
 
   // Steering: strong at low speed (so a slow car can always turn away from
   // a wall), easing off as speed rises — but never so weak that the car
-  // cannot hold the tightest hairpin flat out.
-  const steerAuthority = 4.2 / (1 + Math.abs(body.speed) / 280);
-  const steerRate = (drifting ? 1.55 : 1) * steerAuthority;
-  body.angle += ctl.steer * steerRate * dt * (body.spin > 0 ? 0.25 : 1);
-  body.steerVis += (ctl.steer - body.steerVis) * Math.min(1, dt * 10);
+  // cannot hold the tightest hairpin flat out. The input steers through a
+  // rack: it ramps toward full lock instead of snapping there, so a
+  // bang-bang driver (or a human tapping keys) cannot whip the heading
+  // past its target and spin the car.
+  const steerRate = (drifting ? 1.55 : 1) * (4.2 / (1 + Math.abs(body.speed) / 280));
+  body.steerSmooth = (body.steerSmooth ?? 0) + (ctl.steer - (body.steerSmooth ?? 0)) * Math.min(1, dt * 7);
+  const steer = body.steerSmooth;
+  body.angle += steer * steerRate * dt * (body.spin > 0 ? 0.25 : 1);
+  body.steerVis = steer;
 
   // Longitudinal: engine, brakes, drag, boost.
   const top = stats.top * topMul * (body.boost > 0 ? 1.28 : 1) * (body.slipBoost > 0 ? 1.1 : 1);
@@ -103,7 +107,7 @@ export function stepBody(body, ctl, stats, track, dt) {
   const px = -fy;
   const py = fx;
   body.lat *= Math.max(0, 1 - grip * dt);
-  if (drifting) body.lat += ctl.steer * 260 * dt;
+  if (drifting) body.lat += steer * 260 * dt;
   const vx = fx * body.speed + px * body.lat;
   const vy = fy * body.speed + py * body.lat;
   body.x += vx * dt;
