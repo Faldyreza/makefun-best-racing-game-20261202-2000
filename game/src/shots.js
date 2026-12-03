@@ -103,7 +103,9 @@ export function stageShot(game, n) {
     ];
     for (const [car, lap, frac, speed] of spots) place(game, car, lap, frac, speed);
     orderCars(game);
-    // A drift that just happened: skid marks + smoke behind the player.
+    // A drift that just happened: skid marks along the road behind.
+    // (No seeded smoke: the live drift lays its own trail, and a puff left
+    // standing in the road ends up photographed on the wrong car.)
     const p = game.player.body;
     p.drift = 0.9;
     p.driftMeter = 0.85;
@@ -112,10 +114,7 @@ export function stageShot(game, n) {
     for (let d = 30; d <= 220; d += 18) {
       const q = game.track.pointAt(p.s - d);
       r.addSkid(q.x, q.y, q.angle);
-      if (d % 54 < 18) r.spawnSmoke(q.x + 14, q.y + 10, true);
     }
-    r.spawnSmoke(p.x - 30, p.y + 12, true);
-    r.spawnSmoke(p.x - 44, p.y - 10, true);
     game.forceDrift = true;
     game.setBanner('DRIFT BERSIH — BOOST!', 3);
     return;

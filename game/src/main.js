@@ -141,7 +141,11 @@ function stepRace(dt) {
   // the smoke and skid marks are still there when the shutter falls.
   let pctl = game.autoDrive ? aiControl(game.player, track, cars, dt) : input.drive();
   if (game.forceDrift) {
-    pctl = { ...pctl, drift: true, throttle: 1, brake: 0 };
+    // Pulse the handbrake: hold it through the bend, release for a clean
+    // exit, hold it again — a held drift past ~1.7 s spins the car, and a
+    // spun car photographs badly.
+    const on = game.race.raceTime % 1.5 < 1.1;
+    pctl = { ...pctl, drift: on, throttle: 1, brake: 0 };
     game.player.body.boost = Math.max(game.player.body.boost, 0.9);
   }
   driveCar(game.player, pctl, track, dt);
@@ -187,8 +191,14 @@ function stepRace(dt) {
   const rearX = pb.x - Math.cos(pb.angle) * 24;
   const rearY = pb.y - Math.sin(pb.angle) * 24;
   if (pb.drift > 0.1 && Math.abs(pb.speed) > 120) {
-    renderer.spawnSmoke(rearX, rearY, false);
-    renderer.addSkid(rearX, rearY, pb.angle);
+    // A puff and a skid mark from each rear wheel, so the drift reads as
+    // two tracks with smoke — not a single faint dot.
+    const nx = -Math.sin(pb.angle);
+    const ny = Math.cos(pb.angle);
+    for (const side of [-10, 10]) {
+      renderer.spawnSmoke(rearX + nx * side, rearY + ny * side, false);
+      renderer.addSkid(rearX + nx * side, rearY + ny * side, pb.angle);
+    }
   }
   if (pb.offTrack && Math.abs(pb.speed) > 120) renderer.spawnDust(rearX, rearY);
   if (pb.wallHit) {

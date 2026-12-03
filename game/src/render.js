@@ -274,7 +274,7 @@ export function createRenderer(canvas, track) {
   }
   function updateParticles(dt) {
     for (const p of smoke) {
-      p.life -= dt / 1.4;
+      p.life -= dt / 2.0;
       p.r += 26 * dt;
     }
     for (let i = smoke.length - 1; i >= 0; i--) if (smoke[i].life <= 0) smoke.splice(i, 1);
