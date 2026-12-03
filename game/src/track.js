@@ -6,7 +6,7 @@
 
 export const WORLD_W = 3600;
 export const WORLD_H = 2400;
-export const TRACK_HALF = 65; // road half-width in world units
+export const TRACK_HALF = 82; // road half-width in world units
 
 // Control points in order of travel. s = 0 (the start/finish line) sits on
 // the bottom straight, cars heading east.
@@ -32,9 +32,9 @@ const CONTROL = [
   [2473, 843],
   [2520, 730],
   [2473, 617],
-  [2360, 570],
-  [2150, 600],
-  [1600, 570],
+  [2360, 600],
+  [2150, 630],
+  [1600, 600],
   [1050, 700],
   [560, 1100],
   [440, 1600],
